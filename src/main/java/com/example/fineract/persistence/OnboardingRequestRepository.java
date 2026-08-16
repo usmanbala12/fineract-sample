@@ -11,15 +11,20 @@ import java.util.Optional;
 
 public interface OnboardingRequestRepository extends JpaRepository<OnboardingRequest, Long> {
 
-    Optional<OnboardingRequest> findByIdempotencyKey(String idempotencyKey);
+    Optional<OnboardingRequest> findByRequestedByAndIdempotencyKey(String requestedBy,
+                                                                   String idempotencyKey);
 
     /**
      * Load for claiming, taking a row lock so two concurrent retries of the same
      * key serialise here rather than both deciding to resume the saga.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from OnboardingRequest r where r.idempotencyKey = :idempotencyKey")
-    Optional<OnboardingRequest> findByIdempotencyKeyForUpdate(@Param("idempotencyKey") String idempotencyKey);
+    @Query("""
+            select r from OnboardingRequest r
+            where r.requestedBy = :requestedBy and r.idempotencyKey = :idempotencyKey
+            """)
+    Optional<OnboardingRequest> findForUpdate(@Param("requestedBy") String requestedBy,
+                                              @Param("idempotencyKey") String idempotencyKey);
 
     /**
      * Runs that never reached a terminal state — the operational queue.

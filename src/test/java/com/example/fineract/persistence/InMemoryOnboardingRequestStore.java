@@ -26,7 +26,8 @@ import java.util.Optional;
 public class InMemoryOnboardingRequestStore extends OnboardingRequestStore {
 
     private final Map<Long, OnboardingRequest> byId = new LinkedHashMap<>();
-    private final Map<String, Long> idsByKey = new HashMap<>();
+    /** Keyed by caller and key together, mirroring the composite unique constraint. */
+    private final Map<String, Long> idsByCallerAndKey = new HashMap<>();
     private long nextId = 1L;
 
     public InMemoryOnboardingRequestStore() {
@@ -35,11 +36,12 @@ public class InMemoryOnboardingRequestStore extends OnboardingRequestStore {
 
     @Override
     public OnboardingRequest claim(IdempotencyKey key,
+                                   String requestedBy,
                                    PayloadFingerprint fingerprint,
                                    OnboardingRequestType type,
                                    String firstname,
                                    String lastname) {
-        Long existingId = idsByKey.get(key.value());
+        Long existingId = idsByCallerAndKey.get(scoped(key, requestedBy));
         if (existingId != null) {
             OnboardingRequest request = byId.get(existingId);
             if (!request.matchesPayload(fingerprint.value())) {
@@ -56,12 +58,16 @@ public class InMemoryOnboardingRequestStore extends OnboardingRequestStore {
         }
 
         OnboardingRequest request = OnboardingRequest.claim(
-                key.value(), fingerprint.value(), type, firstname, lastname);
+                key.value(), requestedBy, fingerprint.value(), type, firstname, lastname);
         long id = nextId++;
         ReflectionTestUtils.setField(request, "id", id);
         byId.put(id, request);
-        idsByKey.put(key.value(), id);
+        idsByCallerAndKey.put(scoped(key, requestedBy), id);
         return request;
+    }
+
+    private static String scoped(IdempotencyKey key, String requestedBy) {
+        return requestedBy + "\u001f" + key.value();
     }
 
     @Override
@@ -121,8 +127,8 @@ public class InMemoryOnboardingRequestStore extends OnboardingRequestStore {
     }
 
     @Override
-    public Optional<OnboardingRequest> findByKey(IdempotencyKey key) {
-        return Optional.ofNullable(idsByKey.get(key.value())).map(byId::get);
+    public Optional<OnboardingRequest> findByKey(IdempotencyKey key, String requestedBy) {
+        return Optional.ofNullable(idsByCallerAndKey.get(scoped(key, requestedBy))).map(byId::get);
     }
 
     @Override

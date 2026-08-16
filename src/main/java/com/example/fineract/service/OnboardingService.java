@@ -60,9 +60,11 @@ public class OnboardingService {
     }
 
     /** Products, client, funded savings account, disbursed loan. */
-    public OnboardingResult run(IdempotencyKey key, String firstname, String lastname) {
+    public OnboardingResult run(IdempotencyKey key, String requestedBy,
+                                String firstname, String lastname) {
         OnboardingRequest request = store.claim(
                 key,
+                requestedBy,
                 fingerprint(OnboardingRequestType.FULL_ONBOARDING, firstname, lastname),
                 OnboardingRequestType.FULL_ONBOARDING,
                 firstname,
@@ -137,9 +139,11 @@ public class OnboardingService {
     }
 
     /** Just the client record — the same idempotency guarantee, a one-step saga. */
-    public OnboardingResult createClient(IdempotencyKey key, String firstname, String lastname) {
+    public OnboardingResult createClient(IdempotencyKey key, String requestedBy,
+                                         String firstname, String lastname) {
         OnboardingRequest request = store.claim(
                 key,
+                requestedBy,
                 fingerprint(OnboardingRequestType.CLIENT_ONLY, firstname, lastname),
                 OnboardingRequestType.CLIENT_ONLY,
                 firstname,
@@ -162,9 +166,14 @@ public class OnboardingService {
         }
     }
 
-    /** The recorded state of an earlier request, whatever stage it reached. */
-    public OnboardingResult lookup(IdempotencyKey key) {
-        return store.findByKey(key)
+    /**
+     * The recorded state of an earlier request, whatever stage it reached.
+     *
+     * <p>Scoped to the caller: another caller's key is indistinguishable from one
+     * that was never used.
+     */
+    public OnboardingResult lookup(IdempotencyKey key, String requestedBy) {
+        return store.findByKey(key, requestedBy)
                 .map(request -> OnboardingResult.of(request, true))
                 .orElseThrow(() -> new UnknownIdempotencyKeyException(key));
     }

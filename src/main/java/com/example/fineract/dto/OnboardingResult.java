@@ -15,6 +15,7 @@ import java.math.BigDecimal;
  */
 public record OnboardingResult(
         String idempotencyKey,
+        String requestedBy,
         OnboardingStatus status,
         OnboardingStep lastCompletedStep,
         boolean replayed,
@@ -30,6 +31,7 @@ public record OnboardingResult(
     public static OnboardingResult of(OnboardingRequest request, boolean replayed) {
         return new OnboardingResult(
                 request.getIdempotencyKey(),
+                request.getRequestedBy(),
                 request.getStatus(),
                 request.getLastCompletedStep(),
                 replayed,

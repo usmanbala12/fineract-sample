@@ -39,6 +39,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class OnboardingServiceTest {
 
     private static final IdempotencyKey KEY = IdempotencyKey.of("run-0001");
+    private static final String CALLER = "partner-a";
+    private static final String OTHER_CALLER = "partner-b";
 
     private static final Long SAVINGS_PRODUCT = 11L;
     private static final Long LOAN_PRODUCT = 22L;
@@ -76,7 +78,7 @@ class OnboardingServiceTest {
     void runsEveryStepInOrderOnAFreshRequest() {
         stubHappyPath();
 
-        OnboardingResult result = service.run(KEY, "Ada", "Lovelace");
+        OnboardingResult result = service.run(KEY, CALLER, "Ada", "Lovelace");
 
         InOrder ordered = inOrder(provisioning, clients, savings, loans);
         ordered.verify(provisioning).ensureCurrency();
@@ -101,10 +103,10 @@ class OnboardingServiceTest {
     @Test
     void replaysACompletedRequestWithoutCallingFineractAgain() {
         stubHappyPath();
-        service.run(KEY, "Ada", "Lovelace");
+        service.run(KEY, CALLER, "Ada", "Lovelace");
         reset(provisioning, clients, savings, loans);
 
-        OnboardingResult replay = service.run(KEY, "Ada", "Lovelace");
+        OnboardingResult replay = service.run(KEY, CALLER, "Ada", "Lovelace");
 
         assertThat(replay.replayed()).isTrue();
         assertThat(replay.clientId()).isEqualTo(CLIENT);
@@ -122,10 +124,10 @@ class OnboardingServiceTest {
         willThrow(new FineractApiException(HttpStatus.BAD_GATEWAY, "upstream exploded"))
                 .given(loans).approve(LOAN);
 
-        assertThatThrownBy(() -> service.run(KEY, "Ada", "Lovelace"))
+        assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
                 .isInstanceOf(FineractApiException.class);
 
-        assertThat(store.findByKey(KEY)).hasValueSatisfying(request -> {
+        assertThat(store.findByKey(KEY, CALLER)).hasValueSatisfying(request -> {
             assertThat(request.getStatus()).isEqualTo(OnboardingStatus.FAILED);
             assertThat(request.getFailedStep()).isEqualTo(OnboardingStep.LOAN_APPROVED);
             assertThat(request.getLastCompletedStep()).isEqualTo(OnboardingStep.LOAN_APPLIED);
@@ -133,7 +135,7 @@ class OnboardingServiceTest {
 
         reset(provisioning, clients, savings, loans);
 
-        OnboardingResult resumed = service.run(KEY, "Ada", "Lovelace");
+        OnboardingResult resumed = service.run(KEY, CALLER, "Ada", "Lovelace");
 
         assertThat(resumed.status()).isEqualTo(OnboardingStatus.COMPLETED);
         assertThat(resumed.attempts()).isEqualTo(2);
@@ -156,10 +158,10 @@ class OnboardingServiceTest {
      */
     @Test
     void refusesASecondRunWhileTheFirstIsStillInFlight() {
-        store.claim(KEY, fingerprintOf("Ada", "Lovelace"),
+        store.claim(KEY, CALLER, fingerprintOf("Ada", "Lovelace"),
                 OnboardingRequestType.FULL_ONBOARDING, "Ada", "Lovelace");
 
-        assertThatThrownBy(() -> service.run(KEY, "Ada", "Lovelace"))
+        assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
                 .isInstanceOf(RequestInFlightException.class);
 
         verifyNoInteractions(provisioning, clients, savings, loans);
@@ -168,18 +170,18 @@ class OnboardingServiceTest {
     @Test
     void refusesAKeyReplayedWithADifferentPayload() {
         stubHappyPath();
-        service.run(KEY, "Ada", "Lovelace");
+        service.run(KEY, CALLER, "Ada", "Lovelace");
 
-        assertThatThrownBy(() -> service.run(KEY, "Grace", "Hopper"))
+        assertThatThrownBy(() -> service.run(KEY, CALLER, "Grace", "Hopper"))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
 
     @Test
     void refusesTheSameKeyAcrossDifferentFlows() {
         given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
-        service.createClient(KEY, "Ada", "Lovelace");
+        service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
-        assertThatThrownBy(() -> service.run(KEY, "Ada", "Lovelace"))
+        assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
 
@@ -187,7 +189,7 @@ class OnboardingServiceTest {
     void createsAClientWithoutTouchingProductsSavingsOrLoans() {
         given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
 
-        OnboardingResult result = service.createClient(KEY, "Ada", "Lovelace");
+        OnboardingResult result = service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
         assertThat(result.clientId()).isEqualTo(CLIENT);
         assertThat(result.status()).isEqualTo(OnboardingStatus.COMPLETED);
@@ -199,10 +201,39 @@ class OnboardingServiceTest {
     @Test
     void looksUpAPreviouslyRecordedRequest() {
         given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
-        service.createClient(KEY, "Ada", "Lovelace");
+        service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
-        assertThat(service.lookup(KEY).clientId()).isEqualTo(CLIENT);
-        assertThatThrownBy(() -> service.lookup(IdempotencyKey.of("never-used")))
+        assertThat(service.lookup(KEY, CALLER).clientId()).isEqualTo(CLIENT);
+        assertThatThrownBy(() -> service.lookup(IdempotencyKey.of("never-used"), CALLER))
+                .isInstanceOf(UnknownIdempotencyKeyException.class);
+    }
+
+    /**
+     * Keys belong to the caller that used them. Without this, one client
+     * presenting another's key would be handed back their client and loan ids.
+     */
+    @Test
+    void doesNotLetOneCallerReplayAnothersKey() {
+        stubHappyPath();
+        OnboardingResult first = service.run(KEY, CALLER, "Ada", "Lovelace");
+
+        given(clients.createClient("Ada", "Lovelace")).willReturn(99L);
+        given(savings.openAccount(99L, SAVINGS_PRODUCT)).willReturn(98L);
+        given(loans.apply(99L, LOAN_PRODUCT)).willReturn(97L);
+
+        OnboardingResult second = service.run(KEY, OTHER_CALLER, "Ada", "Lovelace");
+
+        assertThat(second.replayed()).isFalse();
+        assertThat(second.clientId()).isNotEqualTo(first.clientId());
+        assertThat(second.requestedBy()).isEqualTo(OTHER_CALLER);
+    }
+
+    @Test
+    void doesNotLetOneCallerLookUpAnothersRequest() {
+        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
+        service.createClient(KEY, CALLER, "Ada", "Lovelace");
+
+        assertThatThrownBy(() -> service.lookup(KEY, OTHER_CALLER))
                 .isInstanceOf(UnknownIdempotencyKeyException.class);
     }
 

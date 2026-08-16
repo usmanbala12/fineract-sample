@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -27,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
+@ActiveProfiles("dev")
 class OnboardingRequestStoreIntegrationTest {
 
     @Autowired
@@ -40,6 +42,8 @@ class OnboardingRequestStoreIntegrationTest {
 
     private static final String FIRST = "Ada";
     private static final String LAST = "Lovelace";
+    private static final String CALLER = "partner-a";
+    private static final String OTHER_CALLER = "partner-b";
 
     @BeforeEach
     void clean() {
@@ -56,7 +60,11 @@ class OnboardingRequestStoreIntegrationTest {
     }
 
     private OnboardingRequest claimFresh(IdempotencyKey k) {
-        return store.claim(k, fingerprint(FIRST, LAST),
+        return claimFresh(k, CALLER);
+    }
+
+    private OnboardingRequest claimFresh(IdempotencyKey k, String requestedBy) {
+        return store.claim(k, requestedBy, fingerprint(FIRST, LAST),
                 OnboardingRequestType.FULL_ONBOARDING, FIRST, LAST);
     }
 
@@ -99,7 +107,7 @@ class OnboardingRequestStoreIntegrationTest {
         IdempotencyKey k = key("mismatch");
         claimFresh(k);
 
-        assertThatThrownBy(() -> store.claim(k, fingerprint("Grace", "Hopper"),
+        assertThatThrownBy(() -> store.claim(k, CALLER, fingerprint("Grace", "Hopper"),
                 OnboardingRequestType.FULL_ONBOARDING, "Grace", "Hopper"))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
@@ -154,7 +162,7 @@ class OnboardingRequestStoreIntegrationTest {
         claimFresh(k);
 
         assertThatThrownBy(() -> repository.saveAndFlush(OnboardingRequest.claim(
-                k.value(), fingerprint(FIRST, LAST).value(),
+                k.value(), CALLER, fingerprint(FIRST, LAST).value(),
                 OnboardingRequestType.FULL_ONBOARDING, FIRST, LAST)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
@@ -178,6 +186,34 @@ class OnboardingRequestStoreIntegrationTest {
         assertThat(store.findUnfinished())
                 .extracting(OnboardingRequest::getId)
                 .containsExactly(open);
+    }
+
+    /**
+     * The composite unique constraint, exercised: the same key string from two
+     * different callers must produce two independent requests, not a collision
+     * and not a replay of someone else's result.
+     */
+    @Test
+    void thesameKeyFromTwoCallersYieldsTwoIndependentRequests() {
+        IdempotencyKey shared = key("shared");
+
+        OnboardingRequest mine = claimFresh(shared, CALLER);
+        OnboardingRequest theirs = claimFresh(shared, OTHER_CALLER);
+
+        assertThat(theirs.getId()).isNotEqualTo(mine.getId());
+        assertThat(mine.getRequestedBy()).isEqualTo(CALLER);
+        assertThat(theirs.getRequestedBy()).isEqualTo(OTHER_CALLER);
+    }
+
+    @Test
+    void aCompletedRequestIsInvisibleToAnotherCaller() {
+        IdempotencyKey shared = key("invisible");
+        long id = claimFresh(shared, CALLER).getId();
+        store.recordClient(id, 77L);
+        store.complete(id);
+
+        assertThat(store.findByKey(shared, CALLER)).isPresent();
+        assertThat(store.findByKey(shared, OTHER_CALLER)).isEmpty();
     }
 
     @Test

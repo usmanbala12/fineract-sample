@@ -6,6 +6,8 @@ import com.example.fineract.service.OnboardingService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>Both writes require an {@code Idempotency-Key} header. It is not optional:
  * these endpoints open accounts and disburse loans, and a caller that retries
  * after a timeout must be able to do so without creating a second one.
+ *
+ * <p>All three require a JWT bearer token. The token's subject owns the
+ * idempotency keys it uses, so two callers can pick the same key string without
+ * colliding — and without either seeing the other's requests.
  */
 @RestController
 @RequestMapping("/api")
@@ -59,14 +65,18 @@ public class OnboardingController {
 
     @PostMapping("/onboarding/run")
     public OnboardingResult run(@RequestHeader(IDEMPOTENCY_HEADER) String idempotencyKey,
-                                @Valid @RequestBody NameRequest body) {
-        return onboarding.run(IdempotencyKey.of(idempotencyKey), body.firstname(), body.lastname());
+                                @Valid @RequestBody NameRequest body,
+                                @AuthenticationPrincipal Jwt caller) {
+        return onboarding.run(IdempotencyKey.of(idempotencyKey), caller.getSubject(),
+                body.firstname(), body.lastname());
     }
 
     @PostMapping("/clients")
     public OnboardingResult createClient(@RequestHeader(IDEMPOTENCY_HEADER) String idempotencyKey,
-                                         @Valid @RequestBody NameRequest body) {
-        return onboarding.createClient(IdempotencyKey.of(idempotencyKey), body.firstname(), body.lastname());
+                                         @Valid @RequestBody NameRequest body,
+                                         @AuthenticationPrincipal Jwt caller) {
+        return onboarding.createClient(IdempotencyKey.of(idempotencyKey), caller.getSubject(),
+                body.firstname(), body.lastname());
     }
 
     /**
@@ -74,7 +84,8 @@ public class OnboardingController {
      * response recover it without re-POSTing.
      */
     @GetMapping("/onboarding/{idempotencyKey}")
-    public OnboardingResult lookup(@PathVariable String idempotencyKey) {
-        return onboarding.lookup(IdempotencyKey.of(idempotencyKey));
+    public OnboardingResult lookup(@PathVariable String idempotencyKey,
+                                   @AuthenticationPrincipal Jwt caller) {
+        return onboarding.lookup(IdempotencyKey.of(idempotencyKey), caller.getSubject());
     }
 }

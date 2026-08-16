@@ -47,17 +47,21 @@ public class OnboardingRequestStore {
      *
      * @return a request to execute; if it is {@link OnboardingRequest#isCompleted()}
      *         the caller must replay the stored result and run nothing
+     * <p>The key is scoped to {@code requestedBy}: two callers may use the same
+     * key string without seeing each other's requests.
+     *
      * @throws IdempotencyConflictException if the key was used with a different payload
      * @throws RequestInFlightException     if another run holds the key
      */
     @Transactional
     public OnboardingRequest claim(IdempotencyKey key,
+                                   String requestedBy,
                                    PayloadFingerprint fingerprint,
                                    OnboardingRequestType type,
                                    String firstname,
                                    String lastname) {
 
-        var existing = repository.findByIdempotencyKeyForUpdate(key.value());
+        var existing = repository.findForUpdate(requestedBy, key.value());
         if (existing.isPresent()) {
             OnboardingRequest request = existing.get();
 
@@ -80,7 +84,7 @@ public class OnboardingRequestStore {
 
         try {
             OnboardingRequest request = repository.saveAndFlush(OnboardingRequest.claim(
-                    key.value(), fingerprint.value(), type, firstname, lastname));
+                    key.value(), requestedBy, fingerprint.value(), type, firstname, lastname));
             log.info("Claimed request id={} for key '{}'", request.getId(), key);
             return request;
         } catch (DataIntegrityViolationException e) {
@@ -155,8 +159,8 @@ public class OnboardingRequestStore {
     }
 
     @Transactional(readOnly = true)
-    public Optional<OnboardingRequest> findByKey(IdempotencyKey key) {
-        return repository.findByIdempotencyKey(key.value());
+    public Optional<OnboardingRequest> findByKey(IdempotencyKey key, String requestedBy) {
+        return repository.findByRequestedByAndIdempotencyKey(requestedBy, key.value());
     }
 
     @Transactional(readOnly = true)

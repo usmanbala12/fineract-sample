@@ -40,6 +40,10 @@ public class OnboardingRequest {
     @Column(name = "payload_fingerprint", nullable = false, updatable = false, length = 64)
     private String payloadFingerprint;
 
+    /** JWT subject of the caller. Idempotency keys are unique per caller, not globally. */
+    @Column(name = "requested_by", nullable = false, updatable = false, length = 128)
+    private String requestedBy;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "request_type", nullable = false, updatable = false, length = 32)
     private OnboardingRequestType requestType;
@@ -109,12 +113,14 @@ public class OnboardingRequest {
 
     /** A freshly claimed request, with nothing executed yet. */
     public static OnboardingRequest claim(String idempotencyKey,
+                                          String requestedBy,
                                           String payloadFingerprint,
                                           OnboardingRequestType requestType,
                                           String firstname,
                                           String lastname) {
         OnboardingRequest request = new OnboardingRequest();
         request.idempotencyKey = idempotencyKey;
+        request.requestedBy = requestedBy;
         request.payloadFingerprint = payloadFingerprint;
         request.requestType = requestType;
         request.firstname = firstname;
@@ -212,6 +218,10 @@ public class OnboardingRequest {
 
     public String getIdempotencyKey() {
         return idempotencyKey;
+    }
+
+    public String getRequestedBy() {
+        return requestedBy;
     }
 
     public OnboardingRequestType getRequestType() {

@@ -5,6 +5,10 @@ onboard a customer end to end: ensure the required products exist, create a
 **client**, open and activate a **savings account** (with a deposit), then apply
 for, approve and disburse a **loan**.
 
+The endpoints are protected as an **OAuth2 resource server**: callers present a
+JWT, roles decide what they may do, and the token's subject owns the idempotency
+keys it uses.
+
 Those steps move money and cannot share a transaction with anything local, so
 the flow is built as an **idempotent, resumable saga**: every run claims the
 caller's `Idempotency-Key`, and each command Fineract confirms advances a durable
@@ -59,8 +63,14 @@ first.
 ## 2. Run the service
 
 ```bash
-mvn spring-boot:run
+mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+The `dev` profile is required locally. It supplies an in-memory JWT issuer so the
+demo is runnable without standing up an identity provider — a real deployment
+omits it and sets `spring.security.oauth2.resourceserver.jwt.issuer-uri`
+instead. Starting with neither fails loudly, which is the right failure mode for
+an API that disburses loans.
 
 It starts on **http://localhost:8080**. Fineract connection settings live in
 `src/main/resources/application.yml` under `fineract.*`; the datasource reads
@@ -68,7 +78,26 @@ It starts on **http://localhost:8080**. Fineract connection settings live in
 back to the local-dev values in `.env.example`. Flyway applies
 `db/migration/V1__create_onboarding_request.sql` on startup.
 
-## 3. Trigger the flow
+## 3. Get a token
+
+Under the `dev` profile only, mint one locally:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8080/dev/token \
+  -H 'Content-Type: application/json' \
+  -d '{"subject":"partner-a","roles":["ONBOARDING_WRITE"]}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+```
+
+| Role               | Grants                                              |
+|--------------------|-----------------------------------------------------|
+| `ONBOARDING_WRITE` | Run onboarding, create clients, read requests.      |
+| `ONBOARDING_READ`  | Read requests only.                                 |
+
+Roles travel in the token's `roles` claim. Anything not explicitly granted is
+denied — a new endpoint is unreachable until someone opens it deliberately.
+
+## 4. Trigger the flow
 
 Both write endpoints **require an `Idempotency-Key` header**. They open accounts
 and disburse loans, so a caller that retries after a timeout must be able to do
@@ -77,6 +106,7 @@ so without creating a second one.
 ```bash
 # Full onboarding: products -> client -> funded savings -> disbursed loan
 curl -X POST http://localhost:8080/api/onboarding/run \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: demo-001' \
   -H 'Content-Type: application/json' \
   -d '{"firstname":"Ada","lastname":"Lovelace"}'
@@ -85,6 +115,7 @@ curl -X POST http://localhost:8080/api/onboarding/run \
 ```json
 {
   "idempotencyKey": "demo-001",
+  "requestedBy": "partner-a",
   "status": "COMPLETED",
   "lastCompletedStep": "LOAN_DISBURSED",
   "replayed": false,
@@ -105,6 +136,7 @@ Just a client:
 
 ```bash
 curl -X POST http://localhost:8080/api/clients \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'Idempotency-Key: demo-002' \
   -H 'Content-Type: application/json' \
   -d '{"firstname":"Grace","lastname":"Hopper"}'
@@ -113,7 +145,7 @@ curl -X POST http://localhost:8080/api/clients \
 Recover a response you lost:
 
 ```bash
-curl http://localhost:8080/api/onboarding/demo-001
+curl http://localhost:8080/api/onboarding/demo-001 -H "Authorization: Bearer $TOKEN"
 ```
 
 Verify against Fineract itself:
@@ -127,9 +159,13 @@ curl -k -u mifos:password -H 'Fineract-Platform-TenantId: default' \
 
 | Method | Path                            | Notes                                          |
 |--------|---------------------------------|------------------------------------------------|
-| `POST` | `/api/onboarding/run`           | Full onboarding. Requires `Idempotency-Key`.   |
-| `POST` | `/api/clients`                  | Client only. Requires `Idempotency-Key`.       |
-| `GET`  | `/api/onboarding/{key}`         | State of an earlier request.                   |
+| `POST` | `/api/onboarding/run`           | Full onboarding. `ONBOARDING_WRITE`.           |
+| `POST` | `/api/clients`                  | Client only. `ONBOARDING_WRITE`.               |
+| `GET`  | `/api/onboarding/{key}`         | State of an earlier request. Either role.      |
+| `POST` | `/dev/token`                    | Mint a token. **`dev` profile only.**          |
+
+All three `/api` endpoints require `Idempotency-Key` on writes and a bearer token
+throughout.
 
 ### What each status means
 
@@ -137,7 +173,9 @@ curl -k -u mifos:password -H 'Fineract-Platform-TenantId: default' \
 |--------|----------------------------------------------------------------------|
 | `200`  | Ran, or replayed an identical completed request.                     |
 | `400`  | Missing/blank `Idempotency-Key`, or a blank name.                    |
-| `404`  | `GET` for a key that was never used.                                 |
+| `401`  | No token, or one that fails validation.                              |
+| `403`  | Valid token, but the role does not grant this operation.             |
+| `404`  | `GET` for a key **you** never used.                                  |
 | `409`  | A run with this key is still in flight — retry once it settles.      |
 | `422`  | This key is already committed to a **different** payload.            |
 
@@ -168,6 +206,11 @@ An `IN_PROGRESS` row left behind by a crash is an operator decision, not an
 automatic resume — the partial index `idx_onboarding_request_unfinished` exists
 to find them.
 
+**Keys are scoped to the caller.** The unique constraint is on
+`(requested_by, idempotency_key)`, not the key alone. Two clients may pick the
+same key string without colliding, and neither can replay the other's request —
+which would otherwise hand them someone else's client and loan identifiers.
+
 ## How it maps to Fineract
 
 | Step            | Endpoint                                                           |
@@ -187,6 +230,7 @@ config/       FineractProperties (fineract.* binding), RestClient bean (auth, te
 client/       FineractApiClient (RestClient wrapper + error translation), dates, exception
 dto/          request/response records
 idempotency/  IdempotencyKey + PayloadFingerprint value types, conflict exceptions
+security/     resource-server config, roles; dev/ holds the dev-profile token issuer
 persistence/  OnboardingRequest entity, saga step enum, repository, transactional store
 service/      Provisioning, Client, Savings, Loan + the Onboarding saga orchestrator
 web/          REST controller + ProblemDetail exception handler
@@ -196,9 +240,15 @@ resources/db/migration/  Flyway migrations
 ## Design notes
 
 - **Idempotency is enforced by the database.** `onboarding_request` has a unique
-  constraint on `idempotency_key`, so two concurrent duplicates cannot both
-  insert — the loser gets a constraint violation and a 409. Application-level
-  checking alone would leave a race open.
+  constraint on `(requested_by, idempotency_key)`, so two concurrent duplicates
+  cannot both insert — the loser gets a constraint violation and a 409.
+  Application-level checking alone would leave a race open.
+- **Deny by default.** The filter chain ends in `anyRequest().denyAll()`, so an
+  endpoint is unreachable until it is explicitly granted rather than open until
+  someone notices. Only `/actuator/health` is public.
+- **No private key in the repository.** The `dev` profile generates an RSA
+  keypair at startup and never writes it to disk; tokens do not survive a
+  restart. Production validates against a real IdP's JWKS instead.
 - **A payload fingerprint guards the key.** Each row stores a SHA-256 of the
   request. Replaying a key with a different body is refused (422) instead of
   silently returning the first request's result.
@@ -241,8 +291,12 @@ mvn test
   partial indexes and CHECK constraints, and the idempotency guarantee rests on a
   unique constraint, so simulating it elsewhere would test the simulation.
   Requires a running Docker daemon.
-- **Web** — the HTTP contract via `@WebMvcTest`: the mandatory header, rejected
-  blank names, and the 409/422 distinction.
+- **Web** — the HTTP contract via `@WebMvcTest`: 401 unauthenticated, 403 for a
+  read-only caller attempting to onboard, the mandatory header, rejected blank
+  names, and the 409/422 distinction. Requests are authorised through the same
+  claim-to-authority mapping production uses, not a hand-built stand-in.
+- **Isolation** — that one caller cannot replay or read another's idempotency
+  key, at both the service and the database layer.
 
 ## Reset
 
