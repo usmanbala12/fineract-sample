@@ -1,0 +1,321 @@
+{
+    "name": "WorkingCapitalLoanSummaryDataV1",
+    "namespace": "org.apache.fineract.avro.workingcapitalloan.v1",
+    "type": "record",
+    "fields": [
+        {
+            "default": null,
+            "name": "currency",
+            "type": [
+                "null",
+                "org.apache.fineract.avro.generic.v1.CurrencyDataV1"
+            ]
+        },
+        {
+            "default": null,
+            "name": "principalDisbursed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "principalAdjustments",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "principalPaid",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "principalWrittenOff",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "principalOutstanding",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "feeChargesCharged",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "feeChargesPaid",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "feeChargesWrittenOff",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "feeChargesOutstanding",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "penaltyChargesCharged",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "penaltyChargesPaid",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "penaltyChargesWrittenOff",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "penaltyChargesOutstanding",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalExpectedRepayment",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalRepayment",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalOutstanding",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalWrittenOff",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalRecovered",
+            "doc": "Always null: working capital does not yet implement recovery.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "writeoffReasonId",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                "long"
+            ]
+        },
+        {
+            "default": null,
+            "name": "writeoffReason",
+            "doc": "Always null: working capital does not yet implement write-off.",
+            "type": [
+                "null",
+                "string"
+            ]
+        },
+        {
+            "default": null,
+            "name": "chargeOffReasonId",
+            "doc": "Always null: working capital does not yet implement charge-off.",
+            "type": [
+                "null",
+                "long"
+            ]
+        },
+        {
+            "default": null,
+            "name": "chargeOffReason",
+            "doc": "Always null: working capital does not yet implement charge-off.",
+            "type": [
+                "null",
+                "string"
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalPayoutRefund",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalPayoutRefundReversed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalGoodwillCredit",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalGoodwillCreditReversed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalChargeAdjustment",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalChargeAdjustmentReversed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalCreditBalanceRefund",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalCreditBalanceRefundReversed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalRepaymentTransaction",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalRepaymentTransactionReversed",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalPrincipal",
+            "doc": "Disbursed amount plus the discount fee.",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "realizedIncomeFromDiscountFee",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "unrealizedIncomeFromDiscountFee",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalDiscountFee",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        },
+        {
+            "default": null,
+            "name": "totalDiscountFeeAdjustment",
+            "type": [
+                "null",
+                {"logicalType": "decimal", "precision": 27, "scale": 8, "type": "bytes"}
+            ]
+        }
+    ]
+}

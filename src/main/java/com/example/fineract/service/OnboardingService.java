@@ -1,10 +1,12 @@
 package com.example.fineract.service;
 
+import com.example.fineract.dto.EventSummary;
 import com.example.fineract.dto.OnboardingResult;
 import com.example.fineract.idempotency.CommandKey;
 import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.idempotency.PayloadFingerprint;
 import com.example.fineract.idempotency.UnknownIdempotencyKeyException;
+import com.example.fineract.persistence.FineractEventStore;
 import com.example.fineract.persistence.OnboardingRequest;
 import com.example.fineract.persistence.OnboardingRequestStore;
 import com.example.fineract.persistence.OnboardingRequestType;
@@ -14,6 +16,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Runs onboarding against Fineract as a resumable, idempotent saga.
@@ -43,17 +47,20 @@ public class OnboardingService {
     static final BigDecimal INITIAL_DEPOSIT = new BigDecimal("500");
 
     private final OnboardingRequestStore store;
+    private final FineractEventStore events;
     private final ProvisioningService provisioning;
     private final ClientService clients;
     private final SavingsService savings;
     private final LoanService loans;
 
     public OnboardingService(OnboardingRequestStore store,
+                             FineractEventStore events,
                              ProvisioningService provisioning,
                              ClientService clients,
                              SavingsService savings,
                              LoanService loans) {
         this.store = store;
+        this.events = events;
         this.provisioning = provisioning;
         this.clients = clients;
         this.savings = savings;
@@ -186,6 +193,31 @@ public class OnboardingService {
         return store.findByKey(key, requestedBy)
                 .map(request -> OnboardingResult.of(request, true))
                 .orElseThrow(() -> new UnknownIdempotencyKeyException(key));
+    }
+
+    /**
+     * What Fineract reports having done to everything this request created.
+     *
+     * <p>The other endpoints answer from our own records — what we asked for and
+     * how far we got. This one answers from Fineract's, which is the only place
+     * a change we did not initiate shows up.
+     */
+    public List<EventSummary> eventsFor(IdempotencyKey key, String requestedBy) {
+        OnboardingRequest request = store.findByKey(key, requestedBy)
+                .orElseThrow(() -> new UnknownIdempotencyKeyException(key));
+
+        List<Long> entityIds = new ArrayList<>();
+        addIfPresent(entityIds, request.getClientId());
+        addIfPresent(entityIds, request.getSavingsAccountId());
+        addIfPresent(entityIds, request.getLoanId());
+
+        return events.findForEntities(entityIds).stream().map(EventSummary::of).toList();
+    }
+
+    private static void addIfPresent(List<Long> ids, Long id) {
+        if (id != null) {
+            ids.add(id);
+        }
     }
 
     /**

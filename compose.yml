@@ -14,6 +14,7 @@
 # Fineract API:  https://localhost:8443/fineract-provider/api/v1
 # Health:        https://localhost:8443/fineract-provider/actuator/health
 # PostgreSQL:    localhost:5433 (this service's database is created on first boot)
+# Kafka:         localhost:29092 from the host, kafka:9092 between containers
 #
 # NOTE: the initdb scripts only run on a FRESH volume. If you already have a
 # volume from before this service gained a database, run `docker compose down -v`
@@ -51,11 +52,50 @@ services:
     networks:
       - fineract
 
+  # Single-node KRaft broker (no ZooKeeper). Fineract publishes its business
+  # events here; this service consumes them.
+  kafka:
+    image: apache/kafka:4.0.0
+    container_name: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Two listeners on purpose: INTERNAL is what containers use, HOST is
+      # advertised as localhost so the service can also run from an IDE.
+      # A single listener cannot advertise an address that is correct for both.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      # Single broker, so nothing can be replicated further than itself.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 20s
+    networks:
+      - fineract
+
   fineract:
     image: apache/fineract:latest
     container_name: fineract
     depends_on:
       db:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     ports:
       - "8443:8443"
@@ -75,6 +115,15 @@ services:
       FINERACT_NODE_ID: "1"
       # Keep the standalone demo self-contained (no external ActiveMQ needed)
       FINERACT_REMOTE_JOB_MESSAGE_HANDLER_SPRING_EVENTS_ENABLED: "true"
+      # --- Business events published to Kafka ---
+      # Which event TYPES are on is tenant data, not configuration: see
+      # PUT /externalevents/configuration and the README.
+      FINERACT_EXTERNAL_EVENTS_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_KAFKA_ENABLED: "true"
+      FINERACT_EXTERNAL_EVENTS_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      FINERACT_EXTERNAL_EVENTS_KAFKA_TOPIC_NAME: ${FINERACT_EVENTS_TOPIC}
+      FINERACT_EXTERNAL_EVENTS_KAFKA_TOPIC_PARTITIONS: "3"
+      FINERACT_EXTERNAL_EVENTS_KAFKA_TOPIC_REPLICAS: "1"
       JAVA_TOOL_OPTIONS: "-Xmx1G"
     healthcheck:
       test: ["CMD-SHELL", "wget --no-check-certificate -q -O - https://localhost:8443/fineract-provider/actuator/health | grep -q UP"]
@@ -121,6 +170,7 @@ services:
 
 volumes:
   fineract-pgdata:
+  kafka-data:
 
 networks:
   fineract:

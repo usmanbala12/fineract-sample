@@ -62,6 +62,7 @@ curl -k https://localhost:8443/fineract-provider/actuator/health
 |------------------------|-----------------------------------------------------|
 | Fineract API           | `https://localhost:8443/fineract-provider/api/v1`   |
 | PostgreSQL             | `localhost:5433`                                    |
+| Kafka                  | `localhost:29092` (host), `kafka:9092` (containers) |
 
 Default Fineract credentials: `mifos` / `password`, tenant header `default`
 (all self-signed TLS and demo creds — local dev only).
@@ -111,6 +112,9 @@ defaults of the local demo containers.
 | `FINERACT_TRUST_ALL_CERTS` | `false` (the `dev` profile sets it true)             |
 | `FINERACT_CONNECT_TIMEOUT` | `5s`                                                 |
 | `FINERACT_READ_TIMEOUT`    | `20s`                                                |
+| `KAFKA_BOOTSTRAP_SERVERS`  | `localhost:29092`                                    |
+| `FINERACT_EVENTS_TOPIC`    | `fineract-external-events`                           |
+| `FINERACT_EVENTS_CONSUMER_ENABLED` | `true` (off leaves the rest working)         |
 
 ## 3. Get a token
 
@@ -197,6 +201,7 @@ curl -k -u mifos:password -H 'Fineract-Platform-TenantId: default' \
 | `POST` | `/api/onboarding/run`           | Full onboarding. `ONBOARDING_WRITE`.           |
 | `POST` | `/api/clients`                  | Client only. `ONBOARDING_WRITE`.               |
 | `GET`  | `/api/onboarding/{key}`         | State of an earlier request. Either role.      |
+| `GET`  | `/api/onboarding/{key}/events`  | What Fineract reports it did. Either role.     |
 | `POST` | `/dev/token`                    | Mint a token. **`dev` profile only.**          |
 | `GET`  | `/actuator/health`              | Public.                                        |
 | `GET`  | `/actuator/prometheus`          | Metrics. `MONITORING`.                         |
@@ -289,6 +294,80 @@ without one.
 - **API docs.** OpenAPI at `/v3/api-docs`, Swagger UI at `/swagger-ui.html`,
   both exposed by the `dev` profile only.
 
+## Consuming Fineract's event stream
+
+The onboarding tables record what we asked for. This records what the platform
+says it did — including changes nobody asked us about, made in Fineract's own UI
+or by one of its scheduled jobs.
+
+Fineract writes business events to an outbox table, and a scheduled job
+("Send Asynchronous Events", every minute) publishes them to Kafka. Enabling it
+takes two things:
+
+```bash
+# 1. the producer, in compose.yml
+FINERACT_EXTERNAL_EVENTS_ENABLED: "true"
+FINERACT_EXTERNAL_EVENTS_KAFKA_ENABLED: "true"
+
+# 2. the event types, which are tenant data rather than configuration
+curl -k -u mifos:password -H 'Fineract-Platform-TenantId: default' \
+  -H 'Content-Type: application/json' \
+  -X PUT https://localhost:8443/fineract-provider/api/v1/externalevents/configuration \
+  -d '{"externalEventConfigurations":{"ClientCreateBusinessEvent":true,
+       "SavingsApproveBusinessEvent":true,"SavingsActivateBusinessEvent":true,
+       "SavingsDepositBusinessEvent":true,"LoanApprovedBusinessEvent":true,
+       "LoanDisbursalBusinessEvent":true}}'
+```
+
+All 146 types ship disabled; the platform raises nothing until you say so.
+
+Then:
+
+```bash
+curl http://localhost:8080/api/onboarding/demo-001/events -H "Authorization: Bearer $TOKEN"
+```
+
+returns everything Fineract raised for the client, savings account and loan that
+request created — a deposit posted directly in Fineract included.
+
+### The Avro problem, and how it is handled
+
+Messages are Avro, and `fineract-avro-schemas` **is not published to Maven
+Central** — it exists only inside the platform's distribution. So the schemas are
+vendored into `src/main/resources/avro/`, with two caveats worth knowing:
+
+- They are Fineract's files with its build-time `bigdecimal` template resolved
+  inline, which is the substitution its own Gradle build performs before
+  compiling them. Copied verbatim, they do not parse.
+- They pin this service to one Fineract build. A schema registry is the real
+  answer; vendoring is what is available without one.
+
+Avro has no import statement and the schemas reference each other across files,
+so `FineractSchemas` resolves the load order rather than hard-coding it: parse
+what parses, repeat, stop when a pass adds nothing.
+
+The wire format is Avro **single-object encoding** — two magic bytes, a schema
+fingerprint, then the body. The fingerprint is checked, not skipped: if
+Fineract's envelope changes, decoding fails loudly instead of misreading every
+field by one position.
+
+### What the read model records
+
+| Column | |
+|---|---|
+| `idempotency_key` | from the envelope, where Fineract documents it "for consumer de-duplication". Unique — Kafka is at-least-once, so a redelivery must be a no-op |
+| `entity_type` / `entity_id` | what the event was about, so events can be found by account rather than only by arrival |
+| `occurred_at` vs `received_at` | the gap is the outbox job plus the broker, and it is worth being able to measure |
+| `payload` | the decoded payload as `jsonb` — projecting every field of ninety-five schemas into columns would be a losing race against a platform we do not control |
+
+Payload JSON is Avro's union encoding, so a nullable field reads as
+`{"long": 9}` rather than `9`. That is faithful to the schema rather than
+convenient, which is the right trade for an audit record.
+
+An event naming an account uses that account, not the payload's own `id`: a
+transaction's id identifies the transaction, and filing a deposit under it would
+attribute it to an account that does not exist.
+
 ## How it maps to Fineract
 
 | Step            | Endpoint                                                           |
@@ -308,6 +387,7 @@ Dockerfile    multi-stage build; layered jar, non-root runtime
 config/       FineractProperties (fineract.* binding), RestClient bean (auth, tenant, TLS)
 client/       FineractApiClient (RestClient wrapper, retry, error translation), dates, exception
 codes/        Fineract's enumerated request codes as types
+events/       Avro schema registry, message decoder, Kafka consumer
 dto/          request/response records
 idempotency/  IdempotencyKey, PayloadFingerprint, CommandKey; conflict exceptions
 security/     resource-server config, roles; dev/ holds the dev-profile token issuer
@@ -393,6 +473,10 @@ mvn test
 - **Isolation** — that one caller cannot replay or read another's idempotency
   key, at both the service and the database layer, and that upstream error detail
   never reaches the response body.
+- **Events** — that all ninety-five vendored schemas resolve, that the envelope
+  decodes, that a changed envelope fingerprint is rejected, that an unknown
+  payload schema still yields a usable record, and that a transaction is
+  attributed to its account rather than to itself.
 - **Resilience** — which failures are transient enough to retry, and that the
   upstream command key is identical across attempts, distinct per step, and short
   enough for Fineract's column.

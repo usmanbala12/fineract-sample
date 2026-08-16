@@ -1,5 +1,6 @@
 package com.example.fineract.web;
 
+import com.example.fineract.dto.EventSummary;
 import com.example.fineract.dto.OnboardingResult;
 import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.service.OnboardingService;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * Onboarding endpoints.
  *
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   POST /api/onboarding/run        products -> client -> funded savings -> disbursed loan
  *   POST /api/clients               just the client
  *   GET  /api/onboarding/{key}      state of an earlier request
+ *   GET  /api/onboarding/{key}/events   what Fineract reports it actually did
  * </pre>
  *
  * <p>Both writes require an {@code Idempotency-Key} header. It is not optional:
@@ -87,5 +91,16 @@ public class OnboardingController {
     public OnboardingResult lookup(@PathVariable String idempotencyKey,
                                    @AuthenticationPrincipal Jwt caller) {
         return onboarding.lookup(IdempotencyKey.of(idempotencyKey), caller.getSubject());
+    }
+
+    /**
+     * The business events Fineract raised for everything this request created —
+     * including changes made in Fineract directly, which our own records cannot
+     * know about.
+     */
+    @GetMapping("/onboarding/{idempotencyKey}/events")
+    public List<EventSummary> events(@PathVariable String idempotencyKey,
+                                     @AuthenticationPrincipal Jwt caller) {
+        return onboarding.eventsFor(IdempotencyKey.of(idempotencyKey), caller.getSubject());
     }
 }

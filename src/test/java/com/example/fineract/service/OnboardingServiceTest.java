@@ -8,6 +8,7 @@ import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.idempotency.RequestInFlightException;
 import com.example.fineract.idempotency.UnknownIdempotencyKeyException;
 import com.example.fineract.idempotency.PayloadFingerprint;
+import com.example.fineract.persistence.FineractEventStore;
 import com.example.fineract.persistence.InMemoryOnboardingRequestStore;
 import com.example.fineract.persistence.OnboardingRequestType;
 import com.example.fineract.persistence.OnboardingStatus;
@@ -52,6 +53,8 @@ class OnboardingServiceTest {
     private static final Long LOAN = 55L;
 
     @Mock
+    private FineractEventStore events;
+    @Mock
     private ProvisioningService provisioning;
     @Mock
     private ClientService clients;
@@ -66,7 +69,7 @@ class OnboardingServiceTest {
     @BeforeEach
     void setUp() {
         store = new InMemoryOnboardingRequestStore();
-        service = new OnboardingService(store, provisioning, clients, savings, loans);
+        service = new OnboardingService(store, events, provisioning, clients, savings, loans);
     }
 
     private void stubHappyPath() {

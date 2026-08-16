@@ -15,6 +15,7 @@ import java.time.Duration;
  * @param connectTimeout how long to wait for the connection to be established
  * @param readTimeout    how long to wait for a response once connected
  * @param retry          transient-failure retry behaviour
+ * @param events         the business-event stream this service consumes
  */
 @ConfigurationProperties(prefix = "fineract")
 public record FineractProperties(
@@ -25,8 +26,20 @@ public record FineractProperties(
         boolean trustAllCerts,
         Duration connectTimeout,
         Duration readTimeout,
-        Retry retry
+        Retry retry,
+        Events events
 ) {
+
+    /**
+     * Fineract's outbound business events.
+     *
+     * @param enabled whether to consume them at all — off leaves the rest of the
+     *                service working, which is what makes the broker optional
+     * @param topic   the Kafka topic Fineract publishes to
+     * @param groupId this service's consumer group
+     */
+    public record Events(boolean enabled, String topic, String groupId) {
+    }
 
     /**
      * Exponential backoff for transient upstream failures.

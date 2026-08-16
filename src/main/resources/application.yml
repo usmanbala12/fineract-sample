@@ -34,6 +34,20 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    consumer:
+      # Fineract writes raw Avro; decoding is this service's job, so the
+      # deserializer hands over bytes and stays out of the way.
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      # A new deployment should catch up on the backlog rather than skip it.
+      auto-offset-reset: earliest
+      properties:
+        # Fineract's outbox job batches; keep poll batches modest so a slow
+        # database write cannot trip the rebalance timeout.
+        max.poll.records: 100
+
   # The API is an OAuth2 resource server. Point this at a real identity provider
   # in any deployment; Boot then builds the JwtDecoder from its JWKS.
   #
@@ -65,6 +79,12 @@ fineract:
     multiplier: 2.0
     max-delay: 2s
     jitter: 100ms
+  # Business events Fineract publishes. Which event TYPES are switched on is
+  # tenant data, set through PUT /externalevents/configuration — see the README.
+  events:
+    enabled: ${FINERACT_EVENTS_CONSUMER_ENABLED:true}
+    topic: ${FINERACT_EVENTS_TOPIC:fineract-external-events}
+    group-id: ${FINERACT_EVENTS_GROUP_ID:fineract-integration}
   tenant: ${FINERACT_TENANT:default}
   username: ${FINERACT_USERNAME:mifos}
   password: ${FINERACT_PASSWORD:password}
