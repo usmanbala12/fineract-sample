@@ -3,6 +3,7 @@ package com.example.fineract.service;
 import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateSavingsAccountRequest;
+import com.example.fineract.idempotency.CommandKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -35,7 +36,7 @@ public class SavingsService {
     }
 
     /** Submit the application. The account exists but is not yet usable. */
-    public Long openAccount(Long clientId, Long productId) {
+    public Long openAccount(Long clientId, Long productId, CommandKey key) {
         var request = new CreateSavingsAccountRequest(
                 clientId,
                 productId,
@@ -43,34 +44,34 @@ public class SavingsService {
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );
-        Long savingsId = api.post("/savingsaccounts", request).id();
+        Long savingsId = api.post("/savingsaccounts", request, key).id();
         log.info("Opened savings account id={} for client {}", savingsId, clientId);
         return savingsId;
     }
 
-    public void approve(Long savingsId) {
+    public void approve(Long savingsId, CommandKey key) {
         api.command("/savingsaccounts/" + savingsId, "approve",
                 Map.of("approvedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
-                        "locale", FineractDates.LOCALE));
+                        "locale", FineractDates.LOCALE), key);
         log.info("Approved savings account id={}", savingsId);
     }
 
-    public void activate(Long savingsId) {
+    public void activate(Long savingsId, CommandKey key) {
         api.command("/savingsaccounts/" + savingsId, "activate",
                 Map.of("activatedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
-                        "locale", FineractDates.LOCALE));
+                        "locale", FineractDates.LOCALE), key);
         log.info("Activated savings account id={}", savingsId);
     }
 
-    public void deposit(Long savingsId, BigDecimal amount) {
+    public void deposit(Long savingsId, BigDecimal amount, CommandKey key) {
         api.command("/savingsaccounts/" + savingsId + "/transactions", "deposit",
                 Map.of("transactionDate", FineractDates.today(),
                         "transactionAmount", amount,
                         "paymentTypeId", MONEY_TRANSFER_PAYMENT_TYPE_ID,
                         "dateFormat", FineractDates.DATE_FORMAT,
-                        "locale", FineractDates.LOCALE));
+                        "locale", FineractDates.LOCALE), key);
         log.info("Deposited {} into savings account id={}", amount, savingsId);
     }
 }

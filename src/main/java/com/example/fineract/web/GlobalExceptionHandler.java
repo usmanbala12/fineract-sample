@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-import java.util.UUID;
-
 /**
  * Maps the failure modes callers need to distinguish onto distinct statuses.
  *
@@ -38,14 +36,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
      *
      * <p>That body names internal parameters, validation codes and platform
      * versions — useful in a log, an information-disclosure finding in a
-     * response. The reference ties the caller's report to the log line; the same
-     * detail is also on the request row, retrievable by idempotency key.
+     * response. The reference is the request's correlation id, which every log
+     * line for this request already carries; the same detail is also on the
+     * request row, retrievable by idempotency key.
      */
     @ExceptionHandler(FineractApiException.class)
     public ProblemDetail handleFineract(FineractApiException ex) {
-        String reference = UUID.randomUUID().toString();
-        log.warn("Fineract call failed [ref={}] status={} body={}",
-                reference, ex.getStatusCode(), ex.getBody());
+        String reference = CorrelationIdFilter.current();
+        log.warn("Fineract call failed status={} body={}", ex.getStatusCode(), ex.getBody());
 
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
         problem.setTitle("Core banking platform error");
@@ -93,8 +91,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     /** Anything unanticipated: log it, tell the caller nothing about our internals. */
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
-        String reference = UUID.randomUUID().toString();
-        log.error("Unhandled exception [ref={}]", reference, ex);
+        String reference = CorrelationIdFilter.current();
+        log.error("Unhandled exception", ex);
 
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
         problem.setTitle("Internal error");

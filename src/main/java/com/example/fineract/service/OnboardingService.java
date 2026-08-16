@@ -1,6 +1,7 @@
 package com.example.fineract.service;
 
 import com.example.fineract.dto.OnboardingResult;
+import com.example.fineract.idempotency.CommandKey;
 import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.idempotency.PayloadFingerprint;
 import com.example.fineract.idempotency.UnknownIdempotencyKeyException;
@@ -88,42 +89,50 @@ public class OnboardingService {
             }
             if (request.needs(OnboardingStep.CLIENT_CREATED)) {
                 attempting = OnboardingStep.CLIENT_CREATED;
-                request = store.recordClient(id,
-                        clients.createClient(request.getFirstname(), request.getLastname()));
+                request = store.recordClient(id, clients.createClient(
+                        request.getFirstname(), request.getLastname(),
+                        commandKey(key, requestedBy, OnboardingStep.CLIENT_CREATED)));
             }
             if (request.needs(OnboardingStep.SAVINGS_OPENED)) {
                 attempting = OnboardingStep.SAVINGS_OPENED;
-                request = store.recordSavingsAccount(id,
-                        savings.openAccount(request.getClientId(), request.getSavingsProductId()));
+                request = store.recordSavingsAccount(id, savings.openAccount(
+                        request.getClientId(), request.getSavingsProductId(),
+                        commandKey(key, requestedBy, OnboardingStep.SAVINGS_OPENED)));
             }
             if (request.needs(OnboardingStep.SAVINGS_APPROVED)) {
                 attempting = OnboardingStep.SAVINGS_APPROVED;
-                savings.approve(request.getSavingsAccountId());
+                savings.approve(request.getSavingsAccountId(),
+                        commandKey(key, requestedBy, OnboardingStep.SAVINGS_APPROVED));
                 request = store.advance(id, OnboardingStep.SAVINGS_APPROVED);
             }
             if (request.needs(OnboardingStep.SAVINGS_ACTIVATED)) {
                 attempting = OnboardingStep.SAVINGS_ACTIVATED;
-                savings.activate(request.getSavingsAccountId());
+                savings.activate(request.getSavingsAccountId(),
+                        commandKey(key, requestedBy, OnboardingStep.SAVINGS_ACTIVATED));
                 request = store.advance(id, OnboardingStep.SAVINGS_ACTIVATED);
             }
             if (request.needs(OnboardingStep.SAVINGS_FUNDED)) {
                 attempting = OnboardingStep.SAVINGS_FUNDED;
-                savings.deposit(request.getSavingsAccountId(), INITIAL_DEPOSIT);
+                savings.deposit(request.getSavingsAccountId(), INITIAL_DEPOSIT,
+                        commandKey(key, requestedBy, OnboardingStep.SAVINGS_FUNDED));
                 request = store.recordDeposit(id, INITIAL_DEPOSIT);
             }
             if (request.needs(OnboardingStep.LOAN_APPLIED)) {
                 attempting = OnboardingStep.LOAN_APPLIED;
-                request = store.recordLoan(id,
-                        loans.apply(request.getClientId(), request.getLoanProductId()));
+                request = store.recordLoan(id, loans.apply(
+                        request.getClientId(), request.getLoanProductId(),
+                        commandKey(key, requestedBy, OnboardingStep.LOAN_APPLIED)));
             }
             if (request.needs(OnboardingStep.LOAN_APPROVED)) {
                 attempting = OnboardingStep.LOAN_APPROVED;
-                loans.approve(request.getLoanId());
+                loans.approve(request.getLoanId(),
+                        commandKey(key, requestedBy, OnboardingStep.LOAN_APPROVED));
                 request = store.advance(id, OnboardingStep.LOAN_APPROVED);
             }
             if (request.needs(OnboardingStep.LOAN_DISBURSED)) {
                 attempting = OnboardingStep.LOAN_DISBURSED;
-                loans.disburse(request.getLoanId());
+                loans.disburse(request.getLoanId(),
+                        commandKey(key, requestedBy, OnboardingStep.LOAN_DISBURSED));
                 request = store.advance(id, OnboardingStep.LOAN_DISBURSED);
             }
 
@@ -156,8 +165,9 @@ public class OnboardingService {
         long id = request.getId();
         try {
             if (request.needs(OnboardingStep.CLIENT_CREATED)) {
-                request = store.recordClient(id,
-                        clients.createClient(request.getFirstname(), request.getLastname()));
+                request = store.recordClient(id, clients.createClient(
+                        request.getFirstname(), request.getLastname(),
+                        commandKey(key, requestedBy, OnboardingStep.CLIENT_CREATED)));
             }
             return OnboardingResult.of(store.complete(id), false);
         } catch (RuntimeException e) {
@@ -176,6 +186,17 @@ public class OnboardingService {
         return store.findByKey(key, requestedBy)
                 .map(request -> OnboardingResult.of(request, true))
                 .orElseThrow(() -> new UnknownIdempotencyKeyException(key));
+    }
+
+    /**
+     * The key we present to Fineract for one step.
+     *
+     * <p>Derived from the caller, their key and the step, so every attempt at the
+     * same step produces the same value — which is what lets Fineract collapse a
+     * retried disbursement into the original one.
+     */
+    private static CommandKey commandKey(IdempotencyKey key, String requestedBy, OnboardingStep step) {
+        return CommandKey.forStep(requestedBy, key, step.name());
     }
 
     /**

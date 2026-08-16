@@ -54,14 +54,16 @@ public class DevJwtConfiguration {
     }
 
     /**
-     * Opens {@code /dev/**} only. Ordered ahead of the API chain so the main
-     * rules — which deny anything unlisted — stay untouched.
+     * Opens the local-only paths: the token endpoint and the API docs. Ordered
+     * ahead of the API chain so the main rules — which deny anything unlisted —
+     * stay untouched, and scoped by profile so neither is reachable in
+     * production unless someone opens them deliberately.
      */
     @Bean
     @Order(1)
     SecurityFilterChain devTokenSecurity(HttpSecurity http) throws Exception {
         http
-                .securityMatcher("/dev/**")
+                .securityMatcher("/dev/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**")
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();

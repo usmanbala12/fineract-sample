@@ -109,6 +109,8 @@ defaults of the local demo containers.
 | `FINERACT_USERNAME`        | `mifos`                                              |
 | `FINERACT_PASSWORD`        | `password`                                           |
 | `FINERACT_TRUST_ALL_CERTS` | `false` (the `dev` profile sets it true)             |
+| `FINERACT_CONNECT_TIMEOUT` | `5s`                                                 |
+| `FINERACT_READ_TIMEOUT`    | `20s`                                                |
 
 ## 3. Get a token
 
@@ -125,6 +127,7 @@ TOKEN=$(curl -s -X POST http://localhost:8080/dev/token \
 |--------------------|-----------------------------------------------------|
 | `ONBOARDING_WRITE` | Run onboarding, create clients, read requests.      |
 | `ONBOARDING_READ`  | Read requests only.                                 |
+| `MONITORING`       | Scrape `/actuator/prometheus`. Not a business role. |
 
 Roles travel in the token's `roles` claim. Anything not explicitly granted is
 denied — a new endpoint is unreachable until someone opens it deliberately.
@@ -195,6 +198,9 @@ curl -k -u mifos:password -H 'Fineract-Platform-TenantId: default' \
 | `POST` | `/api/clients`                  | Client only. `ONBOARDING_WRITE`.               |
 | `GET`  | `/api/onboarding/{key}`         | State of an earlier request. Either role.      |
 | `POST` | `/dev/token`                    | Mint a token. **`dev` profile only.**          |
+| `GET`  | `/actuator/health`              | Public.                                        |
+| `GET`  | `/actuator/prometheus`          | Metrics. `MONITORING`.                         |
+| `GET`  | `/swagger-ui.html`              | API docs. **`dev` profile only.**              |
 
 All three `/api` endpoints require `Idempotency-Key` on writes and a bearer token
 throughout.
@@ -243,6 +249,46 @@ to find them.
 same key string without colliding, and neither can replay the other's request —
 which would otherwise hand them someone else's client and loan identifiers.
 
+## Talking to Fineract
+
+Every call is bounded, retried where that is safe, and idempotent upstream as
+well as downstream.
+
+- **Timeouts.** A connect timeout only covers the handshake; the read timeout is
+  the one that stops a stalled upstream holding a request thread indefinitely.
+- **Retry.** Transient failures only — a timeout, a 5xx, a 429 — with jittered
+  exponential backoff. A 400 is not retried: Fineract looked at the request and
+  rejected it, so sending it again just fails more slowly.
+- **Upstream idempotency.** Retrying a disbursement would be reckless on its own.
+  Fineract deduplicates commands presenting an `Idempotency-Key` it has already
+  executed, so every state-changing call carries one, derived from
+  `(caller, their key, saga step)`. The same step produces the same key on every
+  attempt — in this process or a later one — so a retry collapses into the
+  original command rather than issuing a second.
+
+That derivation is a digest, not the caller's key verbatim: their key is their
+identifier and does not belong in another system's tables. It is truncated to 32
+hex characters because Fineract stores it in a `varchar(50)`, and overflowing
+that surfaces as a database integrity error partway through the saga rather than
+as a validation failure.
+
+`FineractApiClient` takes a `CommandKey` on every state-changing method. A
+signature that let you omit it would eventually be used to retry a disbursement
+without one.
+
+## Observability
+
+- **Correlation ids.** Every request gets one — inbound `X-Correlation-Id` if
+  supplied, generated otherwise — echoed in the response, present in every log
+  line for that request, and returned as the `reference` on an error. A caller
+  reporting a failure hands over exactly the string needed to find the logs.
+- **Metrics.** Prometheus format at `/actuator/prometheus`, including HTTP
+  timings and Hikari pool state. Behind a `MONITORING` role; in production these
+  belong on a separate management port reachable only from inside the cluster,
+  and the role keeps them closed until that exists.
+- **API docs.** OpenAPI at `/v3/api-docs`, Swagger UI at `/swagger-ui.html`,
+  both exposed by the `dev` profile only.
+
 ## How it maps to Fineract
 
 | Step            | Endpoint                                                           |
@@ -262,7 +308,7 @@ Dockerfile    multi-stage build; layered jar, non-root runtime
 config/       FineractProperties (fineract.* binding), RestClient bean (auth, tenant, TLS)
 client/       FineractApiClient (RestClient wrapper + error translation), dates, exception
 dto/          request/response records
-idempotency/  IdempotencyKey + PayloadFingerprint value types, conflict exceptions
+idempotency/  IdempotencyKey, PayloadFingerprint, CommandKey; conflict exceptions
 security/     resource-server config, roles; dev/ holds the dev-profile token issuer
 persistence/  OnboardingRequest entity, saga step enum, repository, transactional store
 service/      Provisioning, Client, Savings, Loan + the Onboarding saga orchestrator
@@ -335,6 +381,9 @@ mvn test
 - **Isolation** — that one caller cannot replay or read another's idempotency
   key, at both the service and the database layer, and that upstream error detail
   never reaches the response body.
+- **Resilience** — which failures are transient enough to retry, and that the
+  upstream command key is identical across attempts, distinct per step, and short
+  enough for Fineract's column.
 
 CI runs the same `mvn verify` on every push and pull request, then rebuilds the
 container image, and reviews dependencies for known advisories on PRs — see

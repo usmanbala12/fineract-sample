@@ -3,6 +3,7 @@ package com.example.fineract.service;
 import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateClientRequest;
+import com.example.fineract.idempotency.CommandKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,7 +21,7 @@ public class ClientService {
     }
 
     /** Create and immediately activate an individual client in the head office. */
-    public Long createClient(String firstname, String lastname) {
+    public Long createClient(String firstname, String lastname, CommandKey key) {
         var request = new CreateClientRequest(
                 HEAD_OFFICE_ID,
                 firstname,
@@ -31,7 +32,7 @@ public class ClientService {
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );
-        Long clientId = api.post("/clients", request).id();
+        Long clientId = api.post("/clients", request, key).id();
         log.info("Created client id={} ({} {})", clientId, firstname, lastname);
         return clientId;
     }

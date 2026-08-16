@@ -3,6 +3,7 @@ package com.example.fineract.service;
 import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateLoanRequest;
+import com.example.fineract.idempotency.CommandKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,7 @@ public class LoanService {
     }
 
     /** Submit the loan application. Nothing is owed and nothing has moved yet. */
-    public Long apply(Long clientId, Long productId) {
+    public Long apply(Long clientId, Long productId, CommandKey key) {
         var request = new CreateLoanRequest(
                 clientId,
                 productId,
@@ -52,26 +53,26 @@ public class LoanService {
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );
-        Long loanId = api.post("/loans", request).id();
+        Long loanId = api.post("/loans", request, key).id();
         log.info("Created loan application id={} for client {}", loanId, clientId);
         return loanId;
     }
 
-    public void approve(Long loanId) {
+    public void approve(Long loanId, CommandKey key) {
         api.command("/loans/" + loanId, "approve",
                 Map.of("approvedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
-                        "locale", FineractDates.LOCALE));
+                        "locale", FineractDates.LOCALE), key);
         log.info("Approved loan id={}", loanId);
     }
 
     /** Moves money. The orchestrator must have recorded {@code LOAN_APPROVED} first. */
-    public void disburse(Long loanId) {
+    public void disburse(Long loanId, CommandKey key) {
         api.command("/loans/" + loanId, "disburse",
                 Map.of("actualDisbursementDate", FineractDates.today(),
                         "transactionAmount", PRINCIPAL,
                         "dateFormat", FineractDates.DATE_FORMAT,
-                        "locale", FineractDates.LOCALE));
+                        "locale", FineractDates.LOCALE), key);
         log.info("Disbursed loan id={} principal={}", loanId, PRINCIPAL);
     }
 }

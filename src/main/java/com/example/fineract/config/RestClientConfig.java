@@ -5,7 +5,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.core.retry.RetryTemplate;
 import org.springframework.web.client.RestClient;
+
+import com.example.fineract.client.FineractRetryPolicy;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
@@ -15,7 +18,6 @@ import java.net.Socket;
 import java.net.http.HttpClient;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
-import java.time.Duration;
 import java.util.List;
 
 /**
@@ -35,7 +37,7 @@ public class RestClientConfig {
     RestClient fineractRestClient(FineractProperties props) {
         return RestClient.builder()
                 .baseUrl(props.baseUrl())
-                .requestFactory(requestFactory(props.trustAllCerts()))
+                .requestFactory(requestFactory(props))
                 .defaultHeaders(headers -> {
                     headers.setBasicAuth(props.username(), props.password());
                     headers.set(TENANT_HEADER, props.tenant());
@@ -45,14 +47,29 @@ public class RestClientConfig {
                 .build();
     }
 
-    private ClientHttpRequestFactory requestFactory(boolean trustAllCerts) {
-        HttpClient.Builder builder = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10));
+    /**
+     * Retries transient upstream failures with jittered exponential backoff.
+     * Safe for commands because each carries a derived {@code Idempotency-Key}
+     * that Fineract deduplicates on.
+     */
+    @Bean
+    RetryTemplate fineractRetryTemplate(FineractProperties props) {
+        return new RetryTemplate(FineractRetryPolicy.from(props.retry()));
+    }
 
-        if (trustAllCerts) {
+    private ClientHttpRequestFactory requestFactory(FineractProperties props) {
+        HttpClient.Builder builder = HttpClient.newBuilder()
+                .connectTimeout(props.connectTimeout());
+
+        if (props.trustAllCerts()) {
             builder.sslContext(trustAllSslContext());
         }
-        return new JdkClientHttpRequestFactory(builder.build());
+
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(builder.build());
+        // Without this a stalled upstream holds the request thread indefinitely:
+        // the connect timeout only covers establishing the connection.
+        factory.setReadTimeout(props.readTimeout());
+        return factory;
     }
 
     /**

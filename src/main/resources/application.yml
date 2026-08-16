@@ -53,6 +53,18 @@ spring:
 # local `apache/fineract` container and are not credentials for anything real.
 fineract:
   base-url: ${FINERACT_BASE_URL:https://localhost:8443/fineract-provider/api/v1}
+  # A stalled upstream must not hold a request thread forever. The read timeout
+  # is the one that matters: connect-timeout alone only covers the handshake.
+  connect-timeout: ${FINERACT_CONNECT_TIMEOUT:5s}
+  read-timeout: ${FINERACT_READ_TIMEOUT:20s}
+  # Retries transient failures only — timeouts, 5xx, 429. Safe for commands
+  # because each carries a derived Idempotency-Key that Fineract deduplicates on.
+  retry:
+    max-attempts: 3
+    initial-delay: 200ms
+    multiplier: 2.0
+    max-delay: 2s
+    jitter: 100ms
   tenant: ${FINERACT_TENANT:default}
   username: ${FINERACT_USERNAME:mifos}
   password: ${FINERACT_PASSWORD:password}
@@ -62,6 +74,30 @@ fineract:
   # validates, and this should stay false.
   trust-all-certs: ${FINERACT_TRUST_ALL_CERTS:false}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # Nothing beyond what is actually consumed: probes and metrics.
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    # Alphabetical beats declaration order once there is more than one controller.
+    operations-sorter: alpha
+
 logging:
   level:
     com.example.fineract: INFO
+  pattern:
+    # Every line carries the request's correlation id, which is also the
+    # `reference` returned on an error response.
+    level: "%5p [%X{correlationId:-no-correlation-id}]"

@@ -54,6 +54,12 @@ public class SecurityConfig {
                         // health — the other actuator endpoints stay closed.
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 
+                        // Metrics are not public. In production these belong on a
+                        // separate management port reachable only from inside the
+                        // cluster; a role keeps them closed until that exists.
+                        .requestMatchers("/actuator/prometheus", "/actuator/metrics/**")
+                        .hasRole(Roles.MONITORING)
+
                         .requestMatchers(HttpMethod.POST, "/api/onboarding/run", "/api/clients")
                         .hasRole(Roles.ONBOARDING_WRITE)
 

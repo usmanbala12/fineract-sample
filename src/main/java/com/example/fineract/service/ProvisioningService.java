@@ -5,6 +5,7 @@ import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateLoanProductRequest;
 import com.example.fineract.dto.CreateSavingsProductRequest;
 import com.example.fineract.dto.CurrenciesResponse;
+import com.example.fineract.idempotency.CommandKey;
 import com.example.fineract.dto.ProductSummary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,7 +49,8 @@ public class ProvisioningService {
             return;
         }
         codes.add(CURRENCY);
-        api.put("/currencies", Map.of("currencies", codes));
+        api.put("/currencies", Map.of("currencies", codes),
+                CommandKey.forResource("currency", CURRENCY));
         log.info("Enabled currency {}", CURRENCY);
     }
 
@@ -80,7 +82,8 @@ public class ProvisioningService {
                 1,   // accounting rule: none
                 FineractDates.LOCALE
         );
-        Long id = api.post("/savingsproducts", request).id();
+        Long id = api.post("/savingsproducts", request,
+                CommandKey.forResource("savings-product", SAVINGS_PRODUCT_NAME)).id();
         log.info("Created savings product id={}", id);
         return id;
     }
@@ -114,7 +117,8 @@ public class ProvisioningService {
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );
-        Long id = api.post("/loanproducts", request).id();
+        Long id = api.post("/loanproducts", request,
+                CommandKey.forResource("loan-product", LOAN_PRODUCT_NAME)).id();
         log.info("Created loan product id={}", id);
         return id;
     }

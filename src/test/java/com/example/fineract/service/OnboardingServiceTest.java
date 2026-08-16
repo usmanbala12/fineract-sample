@@ -2,6 +2,7 @@ package com.example.fineract.service;
 
 import com.example.fineract.client.FineractApiException;
 import com.example.fineract.dto.OnboardingResult;
+import com.example.fineract.idempotency.CommandKey;
 import com.example.fineract.idempotency.IdempotencyConflictException;
 import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.idempotency.RequestInFlightException;
@@ -14,6 +15,7 @@ import com.example.fineract.persistence.OnboardingStep;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -22,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
@@ -69,9 +72,9 @@ class OnboardingServiceTest {
     private void stubHappyPath() {
         given(provisioning.ensureSavingsProduct()).willReturn(SAVINGS_PRODUCT);
         given(provisioning.ensureLoanProduct()).willReturn(LOAN_PRODUCT);
-        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
-        given(savings.openAccount(CLIENT, SAVINGS_PRODUCT)).willReturn(SAVINGS_ACCOUNT);
-        given(loans.apply(CLIENT, LOAN_PRODUCT)).willReturn(LOAN);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(CLIENT);
+        given(savings.openAccount(eq(CLIENT), eq(SAVINGS_PRODUCT), any())).willReturn(SAVINGS_ACCOUNT);
+        given(loans.apply(eq(CLIENT), eq(LOAN_PRODUCT), any())).willReturn(LOAN);
     }
 
     @Test
@@ -82,14 +85,14 @@ class OnboardingServiceTest {
 
         InOrder ordered = inOrder(provisioning, clients, savings, loans);
         ordered.verify(provisioning).ensureCurrency();
-        ordered.verify(clients).createClient("Ada", "Lovelace");
-        ordered.verify(savings).openAccount(CLIENT, SAVINGS_PRODUCT);
-        ordered.verify(savings).approve(SAVINGS_ACCOUNT);
-        ordered.verify(savings).activate(SAVINGS_ACCOUNT);
-        ordered.verify(savings).deposit(SAVINGS_ACCOUNT, OnboardingService.INITIAL_DEPOSIT);
-        ordered.verify(loans).apply(CLIENT, LOAN_PRODUCT);
-        ordered.verify(loans).approve(LOAN);
-        ordered.verify(loans).disburse(LOAN);
+        ordered.verify(clients).createClient(eq("Ada"), eq("Lovelace"), any());
+        ordered.verify(savings).openAccount(eq(CLIENT), eq(SAVINGS_PRODUCT), any());
+        ordered.verify(savings).approve(eq(SAVINGS_ACCOUNT), any());
+        ordered.verify(savings).activate(eq(SAVINGS_ACCOUNT), any());
+        ordered.verify(savings).deposit(eq(SAVINGS_ACCOUNT), eq(OnboardingService.INITIAL_DEPOSIT), any());
+        ordered.verify(loans).apply(eq(CLIENT), eq(LOAN_PRODUCT), any());
+        ordered.verify(loans).approve(eq(LOAN), any());
+        ordered.verify(loans).disburse(eq(LOAN), any());
 
         assertThat(result.status()).isEqualTo(OnboardingStatus.COMPLETED);
         assertThat(result.replayed()).isFalse();
@@ -122,7 +125,7 @@ class OnboardingServiceTest {
     void resumesAtTheFailedStepWithoutRepeatingCompletedWork() {
         stubHappyPath();
         willThrow(new FineractApiException(HttpStatus.BAD_GATEWAY, "upstream exploded"))
-                .given(loans).approve(LOAN);
+                .given(loans).approve(eq(LOAN), any());
 
         assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
                 .isInstanceOf(FineractApiException.class);
@@ -142,13 +145,13 @@ class OnboardingServiceTest {
         assertThat(resumed.clientId()).isEqualTo(CLIENT);
 
         // Everything before the failure is skipped...
-        verify(clients, never()).createClient(any(), any());
-        verify(savings, never()).openAccount(any(), any());
-        verify(savings, never()).deposit(any(), any());
-        verify(loans, never()).apply(any(), any());
+        verify(clients, never()).createClient(any(), any(), any());
+        verify(savings, never()).openAccount(any(), any(), any());
+        verify(savings, never()).deposit(any(), any(), any());
+        verify(loans, never()).apply(any(), any(), any());
         // ...and only the remaining steps run.
-        verify(loans).approve(LOAN);
-        verify(loans).disburse(LOAN);
+        verify(loans).approve(eq(LOAN), any());
+        verify(loans).disburse(eq(LOAN), any());
     }
 
     /**
@@ -178,7 +181,7 @@ class OnboardingServiceTest {
 
     @Test
     void refusesTheSameKeyAcrossDifferentFlows() {
-        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(CLIENT);
         service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
         assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
@@ -187,7 +190,7 @@ class OnboardingServiceTest {
 
     @Test
     void createsAClientWithoutTouchingProductsSavingsOrLoans() {
-        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(CLIENT);
 
         OnboardingResult result = service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
@@ -200,7 +203,7 @@ class OnboardingServiceTest {
 
     @Test
     void looksUpAPreviouslyRecordedRequest() {
-        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(CLIENT);
         service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
         assertThat(service.lookup(KEY, CALLER).clientId()).isEqualTo(CLIENT);
@@ -217,9 +220,9 @@ class OnboardingServiceTest {
         stubHappyPath();
         OnboardingResult first = service.run(KEY, CALLER, "Ada", "Lovelace");
 
-        given(clients.createClient("Ada", "Lovelace")).willReturn(99L);
-        given(savings.openAccount(99L, SAVINGS_PRODUCT)).willReturn(98L);
-        given(loans.apply(99L, LOAN_PRODUCT)).willReturn(97L);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(99L);
+        given(savings.openAccount(eq(99L), eq(SAVINGS_PRODUCT), any())).willReturn(98L);
+        given(loans.apply(eq(99L), eq(LOAN_PRODUCT), any())).willReturn(97L);
 
         OnboardingResult second = service.run(KEY, OTHER_CALLER, "Ada", "Lovelace");
 
@@ -230,11 +233,50 @@ class OnboardingServiceTest {
 
     @Test
     void doesNotLetOneCallerLookUpAnothersRequest() {
-        given(clients.createClient("Ada", "Lovelace")).willReturn(CLIENT);
+        given(clients.createClient(eq("Ada"), eq("Lovelace"), any())).willReturn(CLIENT);
         service.createClient(KEY, CALLER, "Ada", "Lovelace");
 
         assertThatThrownBy(() -> service.lookup(KEY, OTHER_CALLER))
                 .isInstanceOf(UnknownIdempotencyKeyException.class);
+    }
+
+    /**
+     * The key handed to Fineract must be identical on a resumed attempt —
+     * that is the whole basis for retrying a disbursement safely.
+     */
+    @Test
+    void presentsTheSameUpstreamCommandKeyOnEveryAttempt() {
+        stubHappyPath();
+        willThrow(new FineractApiException(HttpStatus.BAD_GATEWAY, "boom"))
+                .given(loans).disburse(eq(LOAN), any());
+
+        assertThatThrownBy(() -> service.run(KEY, CALLER, "Ada", "Lovelace"))
+                .isInstanceOf(FineractApiException.class);
+
+        ArgumentCaptor<CommandKey> firstAttempt = ArgumentCaptor.forClass(CommandKey.class);
+        verify(loans).disburse(eq(LOAN), firstAttempt.capture());
+
+        reset(loans);
+        service.run(KEY, CALLER, "Ada", "Lovelace");
+
+        ArgumentCaptor<CommandKey> secondAttempt = ArgumentCaptor.forClass(CommandKey.class);
+        verify(loans).disburse(eq(LOAN), secondAttempt.capture());
+
+        assertThat(secondAttempt.getValue()).isEqualTo(firstAttempt.getValue());
+    }
+
+    /** Different steps must not share a key, or Fineract would collapse them into one. */
+    @Test
+    void usesADistinctUpstreamKeyPerStep() {
+        stubHappyPath();
+        service.run(KEY, CALLER, "Ada", "Lovelace");
+
+        ArgumentCaptor<CommandKey> approve = ArgumentCaptor.forClass(CommandKey.class);
+        ArgumentCaptor<CommandKey> disburse = ArgumentCaptor.forClass(CommandKey.class);
+        verify(loans).approve(eq(LOAN), approve.capture());
+        verify(loans).disburse(eq(LOAN), disburse.capture());
+
+        assertThat(approve.getValue()).isNotEqualTo(disburse.getValue());
     }
 
     private static PayloadFingerprint fingerprintOf(String firstname, String lastname) {

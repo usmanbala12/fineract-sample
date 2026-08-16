@@ -14,6 +14,9 @@ public final class Roles {
     /** May look up the state of a request, but not start one. */
     public static final String ONBOARDING_READ = "ONBOARDING_READ";
 
+    /** May scrape metrics. Not a business role — an infrastructure one. */
+    public static final String MONITORING = "MONITORING";
+
     private Roles() {
     }
 }
