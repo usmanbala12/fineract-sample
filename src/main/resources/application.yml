@@ -48,14 +48,19 @@ spring:
     deserialization:
       fail-on-unknown-properties: false
 
-# All Fineract connection settings live here and bind to FineractProperties.
+# Fineract connection settings, bound to FineractProperties. Every value is
+# environment-overridable; the fallbacks are the documented demo defaults of a
+# local `apache/fineract` container and are not credentials for anything real.
 fineract:
-  base-url: https://localhost:8443/fineract-provider/api/v1
-  tenant: default
-  username: mifos
-  password: password
-  # Trust Fineract's self-signed cert. DEV ONLY — never enable in production.
-  trust-all-certs: true
+  base-url: ${FINERACT_BASE_URL:https://localhost:8443/fineract-provider/api/v1}
+  tenant: ${FINERACT_TENANT:default}
+  username: ${FINERACT_USERNAME:mifos}
+  password: ${FINERACT_PASSWORD:password}
+  # Defaults to OFF. The local container serves a self-signed certificate, so the
+  # `dev` profile turns this on — see application-dev.yml. Anything that is not
+  # a disposable local instance should present a certificate that actually
+  # validates, and this should stay false.
+  trust-all-certs: ${FINERACT_TRUST_ALL_CERTS:false}
 
 logging:
   level:

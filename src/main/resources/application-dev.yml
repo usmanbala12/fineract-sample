@@ -1,0 +1,15 @@
+# Local development only — activated with -Dspring-boot.run.profiles=dev.
+#
+# This profile exists to keep every insecure convenience in one place, so it is
+# obvious what a real deployment must not inherit:
+#
+#   - DevJwtConfiguration mints tokens locally instead of trusting an IdP
+#   - the self-signed Fineract certificate is trusted below
+#
+# Nothing here is loaded unless the profile is explicitly active.
+fineract:
+  trust-all-certs: true
+
+logging:
+  level:
+    com.example.fineract: DEBUG

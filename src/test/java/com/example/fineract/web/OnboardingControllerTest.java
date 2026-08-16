@@ -1,5 +1,6 @@
 package com.example.fineract.web;
 
+import com.example.fineract.client.FineractApiException;
 import com.example.fineract.dto.OnboardingResult;
 import com.example.fineract.idempotency.IdempotencyConflictException;
 import com.example.fineract.idempotency.IdempotencyKey;
@@ -21,6 +22,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import java.math.BigDecimal;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -175,6 +179,29 @@ class OnboardingControllerTest {
                         .content(BODY))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Request already in progress"));
+    }
+
+    /**
+     * Fineract's error bodies name internal parameters, validation codes and
+     * platform versions. They belong in the log and on the request row, not in a
+     * response to whoever called us.
+     */
+    @Test
+    void doesNotForwardUpstreamErrorDetailToTheCaller() throws Exception {
+        String upstreamBody = """
+                {"developerMessage":"The parameter `daysInMonthType` is mandatory.",                "userMessageGlobalisationCode":"validation.msg.loanproduct.daysInMonthType"}""";
+        willThrow(new FineractApiException(org.springframework.http.HttpStatus.BAD_REQUEST, upstreamBody))
+                .given(onboarding).run(any(), any(), any(), any());
+
+        mockMvc.perform(post("/api/onboarding/run")
+                        .with(caller(Roles.ONBOARDING_WRITE))
+                        .header(OnboardingController.IDEMPOTENCY_HEADER, "run-0003")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.reference").exists())
+                .andExpect(content().string(not(containsString("daysInMonthType"))))
+                .andExpect(content().string(not(containsString("developerMessage"))));
     }
 
     @Test

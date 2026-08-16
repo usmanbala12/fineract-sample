@@ -1,0 +1,13 @@
+# Everything the build stage does not need. Keeping the context small matters:
+# target/ alone is ~60MB of jar that the image rebuilds from source anyway.
+target/
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
+.env
+README.md
+compose.yml
+config/
+.github/

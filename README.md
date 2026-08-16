@@ -26,8 +26,21 @@ disbursed loan.
 ## Requirements
 
 - Docker + Docker Compose
-- JDK 21
-- Maven 3.9+ (`mvn`)
+- JDK 21 and Maven 3.9+ — only if you run the service outside a container
+
+## Everything in containers
+
+```bash
+cp .env.example .env
+docker compose --profile app up -d --build
+```
+
+That builds the service image and starts it alongside Fineract and PostgreSQL.
+The API is then on **http://localhost:8080**; skip to [Get a token](#3-get-a-token).
+
+The `app` profile is opt-in because the usual loop is to run the dependencies in
+Docker and the service from your IDE. That is the path the next two sections
+describe.
 
 ## 1. Start Fineract and PostgreSQL
 
@@ -66,17 +79,36 @@ first.
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-The `dev` profile is required locally. It supplies an in-memory JWT issuer so the
-demo is runnable without standing up an identity provider — a real deployment
-omits it and sets `spring.security.oauth2.resourceserver.jwt.issuer-uri`
-instead. Starting with neither fails loudly, which is the right failure mode for
-an API that disburses loans.
+The `dev` profile is required locally. It collects every local-only convenience
+in one file, `application-dev.yml`, so it is obvious what a real deployment must
+not inherit:
 
-It starts on **http://localhost:8080**. Fineract connection settings live in
-`src/main/resources/application.yml` under `fineract.*`; the datasource reads
-`APP_DB_URL` / `APP_DB_USER` / `APP_DB_PASSWORD` from the environment and falls
-back to the local-dev values in `.env.example`. Flyway applies
-`db/migration/V1__create_onboarding_request.sql` on startup.
+- an in-memory JWT issuer, instead of trusting a real identity provider
+- trusting Fineract's self-signed certificate
+
+Without it — and without
+`spring.security.oauth2.resourceserver.jwt.issuer-uri` — startup fails. That is
+deliberate: the alternative is an API that disburses loans and accepts any
+certificate by default.
+
+It starts on **http://localhost:8080**. Flyway applies the migrations in
+`db/migration` on startup.
+
+### Configuration
+
+Every setting is environment-overridable; the fallbacks are the documented
+defaults of the local demo containers.
+
+| Variable                   | Default                                              |
+|----------------------------|------------------------------------------------------|
+| `APP_DB_URL`               | `jdbc:postgresql://localhost:5433/fineract_integration` |
+| `APP_DB_USER`              | `fineract_app`                                       |
+| `APP_DB_PASSWORD`          | `fineractapppwd`                                     |
+| `FINERACT_BASE_URL`        | `https://localhost:8443/fineract-provider/api/v1`    |
+| `FINERACT_TENANT`          | `default`                                            |
+| `FINERACT_USERNAME`        | `mifos`                                              |
+| `FINERACT_PASSWORD`        | `password`                                           |
+| `FINERACT_TRUST_ALL_CERTS` | `false` (the `dev` profile sets it true)             |
 
 ## 3. Get a token
 
@@ -226,6 +258,7 @@ which would otherwise hand them someone else's client and loan identifiers.
 ## Project layout
 
 ```
+Dockerfile    multi-stage build; layered jar, non-root runtime
 config/       FineractProperties (fineract.* binding), RestClient bean (auth, tenant, TLS)
 client/       FineractApiClient (RestClient wrapper + error translation), dates, exception
 dto/          request/response records
@@ -262,10 +295,14 @@ resources/db/migration/  Flyway migrations
   it cannot resume.
 - **Flyway owns the schema, Hibernate validates it.** `ddl-auto: validate` turns
   drift between the migration and the entity into a startup failure.
-- **Self-signed cert:** `fineract.trust-all-certs=true` builds a JDK `HttpClient`
-  with a no-op trust manager that trusts any cert and skips hostname verification.
-  **Dev only.** Set it to `false` and install a real trust store for anything
-  beyond local use.
+- **Self-signed cert, off by default.** `fineract.trust-all-certs` builds a JDK
+  `HttpClient` with a no-op trust manager that trusts any certificate and skips
+  hostname verification. It defaults to `false`; only the `dev` profile turns it
+  on, for the local container. An insecure setting that has to be asked for is
+  very different from one you have to remember to remove.
+- **Upstream errors do not reach the caller.** Fineract's error bodies name
+  internal parameters, validation codes and platform versions. They go to the log
+  and onto the request row; the response carries a 502 and a reference to quote.
 - **Idempotent provisioning:** a fresh tenant has no products, so the service
   creates a savings and a loan product if missing (looked up by name), making the
   demo self-contained and safe to re-run.
@@ -296,7 +333,12 @@ mvn test
   names, and the 409/422 distinction. Requests are authorised through the same
   claim-to-authority mapping production uses, not a hand-built stand-in.
 - **Isolation** — that one caller cannot replay or read another's idempotency
-  key, at both the service and the database layer.
+  key, at both the service and the database layer, and that upstream error detail
+  never reaches the response body.
+
+CI runs the same `mvn verify` on every push and pull request, then rebuilds the
+container image, and reviews dependencies for known advisories on PRs — see
+`.github/workflows/ci.yml`.
 
 ## Reset
 
