@@ -107,8 +107,10 @@ public class ProvisioningService {
                 0,   // interest: declining balance
                 1,   // interest calc period: same as repayment
                 "mifos-standard-strategy",
-                1,   // days in year: actual
-                1,   // accounting rule: none
+                1,     // days in year: actual
+                1,     // days in month: actual
+                false, // interest recalculation: off
+                1,     // accounting rule: none
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );

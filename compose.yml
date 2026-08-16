@@ -9,6 +9,11 @@
 #
 # Fineract API:  https://localhost:8443/fineract-provider/api/v1
 # Health:        https://localhost:8443/fineract-provider/actuator/health
+# PostgreSQL:    localhost:5433 (this service's database is created on first boot)
+#
+# NOTE: the initdb scripts only run on a FRESH volume. If you already have a
+# volume from before this service gained a database, run `docker compose down -v`
+# (see README) or create the database by hand.
 
 services:
   db:
@@ -21,6 +26,15 @@ services:
       # script in ./config/postgres/initdb (Postgres only auto-creates one).
       POSTGRES_DB: fineract_tenants
       POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+      # Consumed by the 02-create-integration-db.sh init script: this service's
+      # own database and least-privilege role (see application.yml datasource).
+      APP_DB_NAME: ${APP_DB_NAME}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    ports:
+      # Published so the Spring Boot service can run on the host against it.
+      # Host 5432 is commonly already taken by a local PostgreSQL install.
+      - "5433:5432"
     volumes:
       - fineract-pgdata:/var/lib/postgresql/data
       - ./config/postgres/initdb:/docker-entrypoint-initdb.d:ro

@@ -10,10 +10,23 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.Map;
 
+/**
+ * Savings account commands.
+ *
+ * <p>Each method issues exactly one Fineract command. They are deliberately not
+ * bundled into a single "open and activate" call: the orchestrator records
+ * progress between them, and a step it cannot observe is a step it cannot resume.
+ */
 @Service
 public class SavingsService {
 
     private static final Logger log = LoggerFactory.getLogger(SavingsService.class);
+
+    /**
+     * "Money Transfer", the non-system payment type every tenant is seeded with.
+     * Fineract requires a payment type on savings transactions.
+     */
+    private static final long MONEY_TRANSFER_PAYMENT_TYPE_ID = 1L;
 
     private final FineractApiClient api;
 
@@ -21,12 +34,8 @@ public class SavingsService {
         this.api = api;
     }
 
-    /**
-     * Full lifecycle: apply -> approve -> activate, so the account is usable.
-     *
-     * @return the savings account id
-     */
-    public Long openSavingsAccount(Long clientId, Long productId) {
+    /** Submit the application. The account exists but is not yet usable. */
+    public Long openAccount(Long clientId, Long productId) {
         var request = new CreateSavingsAccountRequest(
                 clientId,
                 productId,
@@ -35,27 +44,31 @@ public class SavingsService {
                 FineractDates.LOCALE
         );
         Long savingsId = api.post("/savingsaccounts", request).id();
-        log.info("Created savings account id={} for client {}", savingsId, clientId);
+        log.info("Opened savings account id={} for client {}", savingsId, clientId);
+        return savingsId;
+    }
 
+    public void approve(Long savingsId) {
         api.command("/savingsaccounts/" + savingsId, "approve",
                 Map.of("approvedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE));
+        log.info("Approved savings account id={}", savingsId);
+    }
 
+    public void activate(Long savingsId) {
         api.command("/savingsaccounts/" + savingsId, "activate",
                 Map.of("activatedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE));
-
-        log.info("Approved and activated savings account id={}", savingsId);
-        return savingsId;
+        log.info("Activated savings account id={}", savingsId);
     }
 
-    /** Optional convenience: deposit into an active savings account. */
     public void deposit(Long savingsId, BigDecimal amount) {
         api.command("/savingsaccounts/" + savingsId + "/transactions", "deposit",
                 Map.of("transactionDate", FineractDates.today(),
                         "transactionAmount", amount,
+                        "paymentTypeId", MONEY_TRANSFER_PAYMENT_TYPE_ID,
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE));
         log.info("Deposited {} into savings account id={}", amount, savingsId);

@@ -10,6 +10,8 @@ import java.math.BigDecimal;
  *  - interestType               0 = Declining balance, 1 = Flat
  *  - interestCalculationPeriodType 1 = Same as repayment period
  *  - daysInYearType             1 = Actual
+ *  - daysInMonthType            1 = Actual (must be one of [1, 30])
+ *  - isInterestRecalculationEnabled  required from Fineract 1.9 onwards
  *  - accountingRule             1 = None
  *  - transactionProcessingStrategyCode: "mifos-standard-strategy" on Fineract 1.9+
  *    (older builds use the integer field transactionProcessingStrategyId=1).
@@ -36,6 +38,8 @@ public record CreateLoanProductRequest(
         Integer interestCalculationPeriodType,
         String transactionProcessingStrategyCode,
         Integer daysInYearType,
+        Integer daysInMonthType,
+        Boolean isInterestRecalculationEnabled,
         Integer accountingRule,
         String dateFormat,
         String locale

@@ -1,53 +1,80 @@
 package com.example.fineract.web;
 
 import com.example.fineract.dto.OnboardingResult;
-import com.example.fineract.service.ClientService;
+import com.example.fineract.idempotency.IdempotencyKey;
 import com.example.fineract.service.OnboardingService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
-
 /**
- * Trigger endpoints for the demo.
+ * Onboarding endpoints.
  *
- *   POST /api/onboarding/run     -> ensures products, then creates client + savings + loan
- *   POST /api/clients            -> just creates a client
+ * <pre>
+ *   POST /api/onboarding/run        products -> client -> funded savings -> disbursed loan
+ *   POST /api/clients               just the client
+ *   GET  /api/onboarding/{key}      state of an earlier request
+ * </pre>
+ *
+ * <p>Both writes require an {@code Idempotency-Key} header. It is not optional:
+ * these endpoints open accounts and disburse loans, and a caller that retries
+ * after a timeout must be able to do so without creating a second one.
  */
 @RestController
 @RequestMapping("/api")
 public class OnboardingController {
 
-    private final OnboardingService onboarding;
-    private final ClientService clients;
+    public static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
 
-    public OnboardingController(OnboardingService onboarding, ClientService clients) {
+    private final OnboardingService onboarding;
+
+    public OnboardingController(OnboardingService onboarding) {
         this.onboarding = onboarding;
-        this.clients = clients;
     }
 
-    public record NameRequest(String firstname, String lastname) {
-        String firstnameOrDefault() {
-            return firstname == null || firstname.isBlank() ? "John" : firstname;
-        }
+    /**
+     * A name to onboard.
+     *
+     * <p>Blank names are rejected rather than defaulted: this payload is
+     * persisted, fingerprinted and used to open real accounts, so inventing a
+     * customer for an empty request would be the wrong kind of helpful.
+     */
+    public record NameRequest(
+            @NotBlank(message = "firstname is required")
+            @Size(max = 100, message = "firstname must be at most 100 characters")
+            String firstname,
 
-        String lastnameOrDefault() {
-            return lastname == null || lastname.isBlank() ? "Doe" : lastname;
-        }
+            @NotBlank(message = "lastname is required")
+            @Size(max = 100, message = "lastname must be at most 100 characters")
+            String lastname
+    ) {
     }
 
     @PostMapping("/onboarding/run")
-    public OnboardingResult run(@RequestBody(required = false) NameRequest body) {
-        NameRequest req = body != null ? body : new NameRequest(null, null);
-        return onboarding.run(req.firstnameOrDefault(), req.lastnameOrDefault());
+    public OnboardingResult run(@RequestHeader(IDEMPOTENCY_HEADER) String idempotencyKey,
+                                @Valid @RequestBody NameRequest body) {
+        return onboarding.run(IdempotencyKey.of(idempotencyKey), body.firstname(), body.lastname());
     }
 
     @PostMapping("/clients")
-    public Map<String, Long> createClient(@RequestBody(required = false) NameRequest body) {
-        NameRequest req = body != null ? body : new NameRequest(null, null);
-        Long id = clients.createClient(req.firstnameOrDefault(), req.lastnameOrDefault());
-        return Map.of("clientId", id);
+    public OnboardingResult createClient(@RequestHeader(IDEMPOTENCY_HEADER) String idempotencyKey,
+                                         @Valid @RequestBody NameRequest body) {
+        return onboarding.createClient(IdempotencyKey.of(idempotencyKey), body.firstname(), body.lastname());
+    }
+
+    /**
+     * Look up what happened to an earlier request. Lets a caller that lost the
+     * response recover it without re-POSTing.
+     */
+    @GetMapping("/onboarding/{idempotencyKey}")
+    public OnboardingResult lookup(@PathVariable String idempotencyKey) {
+        return onboarding.lookup(IdempotencyKey.of(idempotencyKey));
     }
 }

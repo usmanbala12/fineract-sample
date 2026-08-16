@@ -10,12 +10,19 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.Map;
 
+/**
+ * Loan commands.
+ *
+ * <p>Split one-command-per-method for the same reason as {@link SavingsService}:
+ * disbursement moves money, so the orchestrator must be able to record that the
+ * application and the approval already happened before it attempts one.
+ */
 @Service
 public class LoanService {
 
     private static final Logger log = LoggerFactory.getLogger(LoanService.class);
 
-    private static final BigDecimal PRINCIPAL = new BigDecimal("10000");
+    static final BigDecimal PRINCIPAL = new BigDecimal("10000");
 
     private final FineractApiClient api;
 
@@ -23,12 +30,8 @@ public class LoanService {
         this.api = api;
     }
 
-    /**
-     * Full lifecycle: apply -> approve -> disburse.
-     *
-     * @return the loan id
-     */
-    public Long createLoan(Long clientId, Long productId) {
+    /** Submit the loan application. Nothing is owed and nothing has moved yet. */
+    public Long apply(Long clientId, Long productId) {
         var request = new CreateLoanRequest(
                 clientId,
                 productId,
@@ -51,19 +54,24 @@ public class LoanService {
         );
         Long loanId = api.post("/loans", request).id();
         log.info("Created loan application id={} for client {}", loanId, clientId);
+        return loanId;
+    }
 
+    public void approve(Long loanId) {
         api.command("/loans/" + loanId, "approve",
                 Map.of("approvedOnDate", FineractDates.today(),
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE));
+        log.info("Approved loan id={}", loanId);
+    }
 
+    /** Moves money. The orchestrator must have recorded {@code LOAN_APPROVED} first. */
+    public void disburse(Long loanId) {
         api.command("/loans/" + loanId, "disburse",
                 Map.of("actualDisbursementDate", FineractDates.today(),
                         "transactionAmount", PRINCIPAL,
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE));
-
-        log.info("Approved and disbursed loan id={}", loanId);
-        return loanId;
+        log.info("Disbursed loan id={} principal={}", loanId, PRINCIPAL);
     }
 }

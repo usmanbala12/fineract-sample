@@ -4,6 +4,35 @@ server:
 spring:
   application:
     name: fineract-integration
+
+  # This service's own database — see compose.yml (published on host port 5433).
+  # Credentials come from the environment; the defaults match .env.example and
+  # are local-development values only.
+  datasource:
+    url: ${APP_DB_URL:jdbc:postgresql://localhost:5433/fineract_integration}
+    username: ${APP_DB_USER:fineract_app}
+    password: ${APP_DB_PASSWORD:fineractapppwd}
+    hikari:
+      pool-name: fineract-integration-pool
+      # The saga commits after each Fineract command, so connections are held
+      # briefly and often. A small pool is plenty and fails fast when exhausted.
+      maximum-pool-size: 10
+      connection-timeout: 5000
+
+  jpa:
+    # Flyway owns the schema. Validating on boot turns a drift between the
+    # migration and the entity into a startup failure instead of a runtime one.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
   jackson:
     # Fineract request bodies are sparse; omit null fields we don't set.
     default-property-inclusion: non_null
