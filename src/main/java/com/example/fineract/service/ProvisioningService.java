@@ -4,6 +4,19 @@ import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateLoanProductRequest;
 import com.example.fineract.dto.CreateSavingsProductRequest;
+import com.example.fineract.codes.AccountingRule;
+import com.example.fineract.codes.AmortizationType;
+import com.example.fineract.codes.DaysInMonth;
+import com.example.fineract.codes.DaysInYear;
+import com.example.fineract.codes.InterestCalculationPeriodType;
+import com.example.fineract.codes.InterestRateFrequency;
+import com.example.fineract.codes.InterestType;
+import com.example.fineract.codes.PeriodFrequency;
+import com.example.fineract.codes.SavingsCompoundingPeriod;
+import com.example.fineract.codes.SavingsDaysInYear;
+import com.example.fineract.codes.SavingsInterestCalculationType;
+import com.example.fineract.codes.SavingsPostingPeriod;
+import com.example.fineract.codes.TransactionProcessingStrategy;
 import com.example.fineract.dto.CurrenciesResponse;
 import com.example.fineract.idempotency.CommandKey;
 import com.example.fineract.dto.ProductSummary;
@@ -30,6 +43,20 @@ public class ProvisioningService {
     private static final String CURRENCY = "USD";
     private static final String SAVINGS_PRODUCT_NAME = "Basic Savings";
     private static final String LOAN_PRODUCT_NAME = "Basic Loan";
+
+    private static final int CURRENCY_DECIMAL_PLACES = 2;
+    private static final int NO_ROUNDING = 0;
+
+    private static final BigDecimal SAVINGS_ANNUAL_RATE = new BigDecimal("5.0");
+
+    private static final BigDecimal LOAN_DEFAULT_PRINCIPAL = new BigDecimal("10000");
+    private static final BigDecimal LOAN_MIN_PRINCIPAL = new BigDecimal("1000");
+    private static final BigDecimal LOAN_MAX_PRINCIPAL = new BigDecimal("50000");
+    private static final BigDecimal LOAN_INTEREST_RATE_PER_MONTH = new BigDecimal("2.0");
+    private static final int LOAN_DEFAULT_REPAYMENTS = 12;
+    private static final int LOAN_MIN_REPAYMENTS = 1;
+    private static final int LOAN_MAX_REPAYMENTS = 24;
+    private static final int LOAN_REPAY_EVERY = 1;
 
     private final FineractApiClient api;
 
@@ -72,14 +99,14 @@ public class ProvisioningService {
                 "SAV",
                 "Basic savings product created by the integration demo",
                 CURRENCY,
-                2,
-                0,
-                new BigDecimal("5.0"),
-                1,   // compounding: daily
-                4,   // posting: monthly
-                1,   // calculation: daily balance
-                365, // days in year
-                1,   // accounting rule: none
+                CURRENCY_DECIMAL_PLACES,
+                NO_ROUNDING,
+                SAVINGS_ANNUAL_RATE,
+                SavingsCompoundingPeriod.DAILY,
+                SavingsPostingPeriod.MONTHLY,
+                SavingsInterestCalculationType.DAILY_BALANCE,
+                SavingsDaysInYear.DAYS_365,
+                AccountingRule.NONE,
                 FineractDates.LOCALE
         );
         Long id = api.post("/savingsproducts", request,
@@ -94,26 +121,26 @@ public class ProvisioningService {
                 "LN",
                 "Basic loan product created by the integration demo",
                 CURRENCY,
-                2,
-                0,
-                new BigDecimal("10000"),
-                new BigDecimal("1000"),
-                new BigDecimal("50000"),
-                12,
-                1,
-                24,
-                1,   // repay every 1 ...
-                2,   // ... month
-                new BigDecimal("2.0"),
-                2,   // interest rate per month
-                1,   // amortization: equal installments
-                0,   // interest: declining balance
-                1,   // interest calc period: same as repayment
-                "mifos-standard-strategy",
-                1,     // days in year: actual
-                1,     // days in month: actual
-                false, // interest recalculation: off
-                1,     // accounting rule: none
+                CURRENCY_DECIMAL_PLACES,
+                NO_ROUNDING,
+                LOAN_DEFAULT_PRINCIPAL,
+                LOAN_MIN_PRINCIPAL,
+                LOAN_MAX_PRINCIPAL,
+                LOAN_DEFAULT_REPAYMENTS,
+                LOAN_MIN_REPAYMENTS,
+                LOAN_MAX_REPAYMENTS,
+                LOAN_REPAY_EVERY,
+                PeriodFrequency.MONTHS,
+                LOAN_INTEREST_RATE_PER_MONTH,
+                InterestRateFrequency.MONTHS,
+                AmortizationType.EQUAL_INSTALLMENTS,
+                InterestType.DECLINING_BALANCE,
+                InterestCalculationPeriodType.SAME_AS_REPAYMENT_PERIOD,
+                TransactionProcessingStrategy.MIFOS_STANDARD,
+                DaysInYear.ACTUAL,
+                DaysInMonth.ACTUAL,
+                false,
+                AccountingRule.NONE,
                 FineractDates.DATE_FORMAT,
                 FineractDates.LOCALE
         );

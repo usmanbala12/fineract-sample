@@ -1,15 +1,14 @@
 package com.example.fineract.dto;
 
+import com.example.fineract.codes.AccountingRule;
+import com.example.fineract.codes.SavingsCompoundingPeriod;
+import com.example.fineract.codes.SavingsDaysInYear;
+import com.example.fineract.codes.SavingsInterestCalculationType;
+import com.example.fineract.codes.SavingsPostingPeriod;
+
 import java.math.BigDecimal;
 
-/**
- * Body for POST /savingsproducts. The *Type fields are Fineract enum codes:
- *  - interestCompoundingPeriodType 1 = Daily
- *  - interestPostingPeriodType     4 = Monthly
- *  - interestCalculationType       1 = Daily balance
- *  - interestCalculationDaysInYearType 365
- *  - accountingRule                1 = None (no GL wiring needed)
- */
+/** Body for POST /savingsproducts. */
 public record CreateSavingsProductRequest(
         String name,
         String shortName,
@@ -18,11 +17,11 @@ public record CreateSavingsProductRequest(
         Integer digitsAfterDecimal,
         Integer inMultiplesOf,
         BigDecimal nominalAnnualInterestRate,
-        Integer interestCompoundingPeriodType,
-        Integer interestPostingPeriodType,
-        Integer interestCalculationType,
-        Integer interestCalculationDaysInYearType,
-        Integer accountingRule,
+        SavingsCompoundingPeriod interestCompoundingPeriodType,
+        SavingsPostingPeriod interestPostingPeriodType,
+        SavingsInterestCalculationType interestCalculationType,
+        SavingsDaysInYear interestCalculationDaysInYearType,
+        AccountingRule accountingRule,
         String locale
 ) {
 }

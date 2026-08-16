@@ -1,20 +1,23 @@
 package com.example.fineract.dto;
 
+import com.example.fineract.codes.AccountingRule;
+import com.example.fineract.codes.AmortizationType;
+import com.example.fineract.codes.DaysInMonth;
+import com.example.fineract.codes.DaysInYear;
+import com.example.fineract.codes.InterestCalculationPeriodType;
+import com.example.fineract.codes.InterestRateFrequency;
+import com.example.fineract.codes.InterestType;
+import com.example.fineract.codes.PeriodFrequency;
+import com.example.fineract.codes.TransactionProcessingStrategy;
+
 import java.math.BigDecimal;
 
 /**
- * Body for POST /loanproducts. Key enum codes:
- *  - repaymentFrequencyType     2 = Months
- *  - interestRateFrequencyType  2 = Per month, 3 = Per year
- *  - amortizationType           1 = Equal installments, 0 = Equal principal
- *  - interestType               0 = Declining balance, 1 = Flat
- *  - interestCalculationPeriodType 1 = Same as repayment period
- *  - daysInYearType             1 = Actual
- *  - daysInMonthType            1 = Actual (must be one of [1, 30])
- *  - isInterestRecalculationEnabled  required from Fineract 1.9 onwards
- *  - accountingRule             1 = None
- *  - transactionProcessingStrategyCode: "mifos-standard-strategy" on Fineract 1.9+
- *    (older builds use the integer field transactionProcessingStrategyId=1).
+ * Body for POST /loanproducts.
+ *
+ * <p>The code fields are typed; each serialises back to the bare integer or
+ * string Fineract expects. {@code isInterestRecalculationEnabled} and
+ * {@code daysInMonthType} became mandatory in Fineract 1.9.
  */
 public record CreateLoanProductRequest(
         String name,
@@ -30,17 +33,17 @@ public record CreateLoanProductRequest(
         Integer minNumberOfRepayments,
         Integer maxNumberOfRepayments,
         Integer repaymentEvery,
-        Integer repaymentFrequencyType,
+        PeriodFrequency repaymentFrequencyType,
         BigDecimal interestRatePerPeriod,
-        Integer interestRateFrequencyType,
-        Integer amortizationType,
-        Integer interestType,
-        Integer interestCalculationPeriodType,
-        String transactionProcessingStrategyCode,
-        Integer daysInYearType,
-        Integer daysInMonthType,
+        InterestRateFrequency interestRateFrequencyType,
+        AmortizationType amortizationType,
+        InterestType interestType,
+        InterestCalculationPeriodType interestCalculationPeriodType,
+        TransactionProcessingStrategy transactionProcessingStrategyCode,
+        DaysInYear daysInYearType,
+        DaysInMonth daysInMonthType,
         Boolean isInterestRecalculationEnabled,
-        Integer accountingRule,
+        AccountingRule accountingRule,
         String dateFormat,
         String locale
 ) {

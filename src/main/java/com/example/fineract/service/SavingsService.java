@@ -3,6 +3,7 @@ package com.example.fineract.service;
 import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
 import com.example.fineract.dto.CreateSavingsAccountRequest;
+import com.example.fineract.codes.PaymentTypeId;
 import com.example.fineract.idempotency.CommandKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,12 +23,6 @@ import java.util.Map;
 public class SavingsService {
 
     private static final Logger log = LoggerFactory.getLogger(SavingsService.class);
-
-    /**
-     * "Money Transfer", the non-system payment type every tenant is seeded with.
-     * Fineract requires a payment type on savings transactions.
-     */
-    private static final long MONEY_TRANSFER_PAYMENT_TYPE_ID = 1L;
 
     private final FineractApiClient api;
 
@@ -69,7 +64,7 @@ public class SavingsService {
         api.command("/savingsaccounts/" + savingsId + "/transactions", "deposit",
                 Map.of("transactionDate", FineractDates.today(),
                         "transactionAmount", amount,
-                        "paymentTypeId", MONEY_TRANSFER_PAYMENT_TYPE_ID,
+                        "paymentTypeId", PaymentTypeId.MONEY_TRANSFER,
                         "dateFormat", FineractDates.DATE_FORMAT,
                         "locale", FineractDates.LOCALE), key);
         log.info("Deposited {} into savings account id={}", amount, savingsId);

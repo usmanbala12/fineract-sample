@@ -1,27 +1,29 @@
 package com.example.fineract.dto;
 
+import com.example.fineract.codes.AmortizationType;
+import com.example.fineract.codes.InterestCalculationPeriodType;
+import com.example.fineract.codes.InterestType;
+import com.example.fineract.codes.PeriodFrequency;
+import com.example.fineract.codes.TransactionProcessingStrategy;
+
 import java.math.BigDecimal;
 
-/**
- * Body for POST /loans (an individual loan application).
- * {@code loanType} = "individual". {@code loanTermFrequencyType} follows the
- * same enum as repaymentFrequencyType (2 = Months).
- */
+/** Body for POST /loans — an individual loan application. */
 public record CreateLoanRequest(
         Long clientId,
         Long productId,
         String loanType,
         BigDecimal principal,
         Integer loanTermFrequency,
-        Integer loanTermFrequencyType,
+        PeriodFrequency loanTermFrequencyType,
         Integer numberOfRepayments,
         Integer repaymentEvery,
-        Integer repaymentFrequencyType,
+        PeriodFrequency repaymentFrequencyType,
         BigDecimal interestRatePerPeriod,
-        Integer amortizationType,
-        Integer interestType,
-        Integer interestCalculationPeriodType,
-        String transactionProcessingStrategyCode,
+        AmortizationType amortizationType,
+        InterestType interestType,
+        InterestCalculationPeriodType interestCalculationPeriodType,
+        TransactionProcessingStrategy transactionProcessingStrategyCode,
         String expectedDisbursementDate,
         String submittedOnDate,
         String dateFormat,

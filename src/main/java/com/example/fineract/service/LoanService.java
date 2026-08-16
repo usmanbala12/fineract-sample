@@ -2,6 +2,11 @@ package com.example.fineract.service;
 
 import com.example.fineract.client.FineractApiClient;
 import com.example.fineract.client.FineractDates;
+import com.example.fineract.codes.AmortizationType;
+import com.example.fineract.codes.InterestCalculationPeriodType;
+import com.example.fineract.codes.InterestType;
+import com.example.fineract.codes.PeriodFrequency;
+import com.example.fineract.codes.TransactionProcessingStrategy;
 import com.example.fineract.dto.CreateLoanRequest;
 import com.example.fineract.idempotency.CommandKey;
 import org.slf4j.Logger;
@@ -25,6 +30,11 @@ public class LoanService {
 
     static final BigDecimal PRINCIPAL = new BigDecimal("10000");
 
+    private static final int TERM_MONTHS = 12;
+    private static final int NUMBER_OF_REPAYMENTS = 12;
+    private static final int REPAY_EVERY = 1;
+    private static final BigDecimal INTEREST_RATE_PER_MONTH = new BigDecimal("2.0");
+
     private final FineractApiClient api;
 
     public LoanService(FineractApiClient api) {
@@ -38,16 +48,16 @@ public class LoanService {
                 productId,
                 "individual",
                 PRINCIPAL,
-                12,   // loan term ...
-                2,    // ... in months
-                12,   // number of repayments
-                1,    // repay every 1 ...
-                2,    // ... month
-                new BigDecimal("2.0"),
-                1,    // amortization: equal installments
-                0,    // interest: declining balance
-                1,    // interest calc period: same as repayment
-                "mifos-standard-strategy",
+                TERM_MONTHS,
+                PeriodFrequency.MONTHS,
+                NUMBER_OF_REPAYMENTS,
+                REPAY_EVERY,
+                PeriodFrequency.MONTHS,
+                INTEREST_RATE_PER_MONTH,
+                AmortizationType.EQUAL_INSTALLMENTS,
+                InterestType.DECLINING_BALANCE,
+                InterestCalculationPeriodType.SAME_AS_REPAYMENT_PERIOD,
+                TransactionProcessingStrategy.MIFOS_STANDARD,
                 FineractDates.today(),
                 FineractDates.today(),
                 FineractDates.DATE_FORMAT,

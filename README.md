@@ -306,7 +306,8 @@ without one.
 ```
 Dockerfile    multi-stage build; layered jar, non-root runtime
 config/       FineractProperties (fineract.* binding), RestClient bean (auth, tenant, TLS)
-client/       FineractApiClient (RestClient wrapper + error translation), dates, exception
+client/       FineractApiClient (RestClient wrapper, retry, error translation), dates, exception
+codes/        Fineract's enumerated request codes as types
 dto/          request/response records
 idempotency/  IdempotencyKey, PayloadFingerprint, CommandKey; conflict exceptions
 security/     resource-server config, roles; dev/ holds the dev-profile token issuer
@@ -341,6 +342,17 @@ resources/db/migration/  Flyway migrations
   it cannot resume.
 - **Flyway owns the schema, Hibernate validates it.** `ddl-auto: validate` turns
   drift between the migration and the entity into a startup failure.
+- **Fineract's codes are types, not integers.** Its API takes bare numbers —
+  `"amortizationType": 1`, `"interestType": 0`. Passing those around as
+  `Integer` leaves every call site one transposition away from a mis-booked
+  loan, with only a trailing comment to catch it. The `codes` package makes them
+  enums that serialise back to the same bare numbers via `@JsonValue`, so the
+  wire format is untouched. The ids were read from the platform's own
+  `/template` endpoints and are pinned by tests. Two of them are worth knowing:
+  `interestType` is 0 for declining balance and 1 for flat, and `daysInMonthType`
+  30 means Fineract's *days360* option. Offices and payment types stay plain
+  constants — they are tenant rows an administrator can add to, not a fixed
+  enumeration.
 - **Self-signed cert, off by default.** `fineract.trust-all-certs` builds a JDK
   `HttpClient` with a no-op trust manager that trusts any certificate and skips
   hostname verification. It defaults to `false`; only the `dev` profile turns it
@@ -384,6 +396,8 @@ mvn test
 - **Resilience** — which failures are transient enough to retry, and that the
   upstream command key is identical across attempts, distinct per step, and short
   enough for Fineract's column.
+- **Wire format** — that every typed code still serialises to the bare integer or
+  string Fineract expects, so the typing costs nothing outside this codebase.
 
 CI runs the same `mvn verify` on every push and pull request, then rebuilds the
 container image, and reviews dependencies for known advisories on PRs — see
