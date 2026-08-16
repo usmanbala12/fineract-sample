@@ -492,7 +492,7 @@ advisories on PRs — see `.github/workflows/ci.yml`.
 `mvn verify` also writes a JaCoCo report to `target/site/jacoco/`. CI then runs
 `mvn sonar:sonar`, which uploads that report to SonarQube Cloud alongside the
 analysis, reusing the `target/` directory rather than compiling or testing twice.
-Line coverage currently sits near 66%.
+Line coverage currently sits just under 70%.
 
 The project coordinates are in `pom.xml` (`sonar.organization`,
 `sonar.projectKey`); the credential is a repository secret, `SONAR_TOKEN`. The
@@ -510,6 +510,29 @@ Two things on the SonarQube Cloud side are load-bearing:
   deliberately unset, so a failing gate is reported on the pull request without
   failing CI. Worth setting once coverage on new code reliably clears the bar;
   before then it would block every push.
+
+## Dependency and image scanning
+
+Snyk runs twice per build, because the two scans answer different questions:
+
+- **`snyk test`** walks the Maven dependency tree, including the transitives the
+  pom never names.
+- **`snyk container test`** scans the runtime image — the Alpine base and the
+  JRE. Neither appears in the pom, so the dependency scan cannot see them.
+
+Both publish SARIF to GitHub **Code scanning** under distinct categories
+(`snyk-oss`, `snyk-container`); sharing a category would make each upload
+overwrite the other. Findings land in the repository's **Security** tab.
+
+The credential is a repository secret, `SNYK_TOKEN` — Snyk account settings, then
+Auth Token. As with the Sonar step, both scans skip when it is absent, so forks
+still build. Neither fails the build: `continue-on-error` is set so a finding
+still reaches Code scanning instead of aborting the job before the upload, and
+the alert is the signal. Remove it from either step to make that scan blocking.
+
+This overlaps `dependency-review-action` only partly. That one blocks a pull
+request that *introduces* an advisory; Snyk inventories what the branch already
+carries, and what the base image drags in underneath it.
 
 ## Reset
 
