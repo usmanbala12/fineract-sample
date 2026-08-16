@@ -15,8 +15,18 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
 
+    # Lifted to the job so the analysis step can test for its presence. Pull
+    # requests from forks are not given secrets, and that must skip the
+    # analysis rather than fail the build.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Sonar reads git blame to work out which lines are "new code"; a
+          # shallow clone leaves every line unattributed.
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -37,6 +47,22 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           if-no-files-found: ignore
+
+      # The scanner downloads its analysis engine on first use; caching it
+      # saves ~50MB of transfer per run.
+      - name: Cache Sonar analysers
+        if: env.SONAR_TOKEN != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      # Reuses the target/ directory the verify above produced, so nothing is
+      # compiled or tested twice.
+      - name: Analyse with SonarQube Cloud
+        if: env.SONAR_TOKEN != ''
+        run: mvn -B sonar:sonar
 
   image:
     name: Container image

@@ -25,6 +25,16 @@
         <springdoc.version>3.1.0</springdoc.version>
         <!-- Matches the Avro runtime the target Fineract build ships. -->
         <avro.version>1.12.1</avro.version>
+
+        <!-- Coverage and static analysis. Neither is managed by the Boot BOM. -->
+        <jacoco.version>0.8.15</jacoco.version>
+        <sonar.version>5.7.0.6970</sonar.version>
+
+        <!-- SonarQube Cloud coordinates. Both appear on the project's Information
+             panel; the organization is its key, which is not the display name. -->
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+        <sonar.organization>usmanbala</sonar.organization>
+        <sonar.projectKey>usmanbala12_fineract-sample</sonar.projectKey>
     </properties>
 
     <dependencies>
@@ -146,6 +156,39 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <!-- Instruments the tests so the analysis carries real coverage
+                 numbers. Without it Sonar reports 0%, which is worse than
+                 uninformative: it fails the default new-code quality gate. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <!-- After the integration tests, so their coverage counts too. -->
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Declared only to pin the version: `mvn sonar:sonar` otherwise
+                 resolves whatever is newest on Central the day CI runs. -->
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
+                <version>${sonar.version}</version>
             </plugin>
         </plugins>
     </build>

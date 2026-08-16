@@ -483,9 +483,33 @@ mvn test
 - **Wire format** — that every typed code still serialises to the bare integer or
   string Fineract expects, so the typing costs nothing outside this codebase.
 
-CI runs the same `mvn verify` on every push and pull request, then rebuilds the
-container image, and reviews dependencies for known advisories on PRs — see
-`.github/workflows/ci.yml`.
+CI runs the same `mvn verify` on every push and pull request, then analyses the
+result, rebuilds the container image, and reviews dependencies for known
+advisories on PRs — see `.github/workflows/ci.yml`.
+
+## Static analysis
+
+`mvn verify` also writes a JaCoCo report to `target/site/jacoco/`. CI then runs
+`mvn sonar:sonar`, which uploads that report to SonarQube Cloud alongside the
+analysis, reusing the `target/` directory rather than compiling or testing twice.
+Line coverage currently sits near 66%.
+
+The project coordinates are in `pom.xml` (`sonar.organization`,
+`sonar.projectKey`); the credential is a repository secret, `SONAR_TOKEN`. The
+step is skipped when that secret is absent, so pull requests from forks — which
+GitHub never gives secrets to — still build instead of failing on a missing
+credential.
+
+Two things on the SonarQube Cloud side are load-bearing:
+
+- **Automatic Analysis has to be off.** The two analysis methods are mutually
+  exclusive — SonarQube Cloud rejects a CI-submitted report while its own scan is
+  enabled, and that rejection fails the build. Toggle it off on the project's
+  **Administration → Analysis Method** page.
+- **The quality gate does not block the build.** `sonar.qualitygate.wait` is
+  deliberately unset, so a failing gate is reported on the pull request without
+  failing CI. Worth setting once coverage on new code reliably clears the bar;
+  before then it would block every push.
 
 ## Reset
 
