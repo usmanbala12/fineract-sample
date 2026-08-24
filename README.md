@@ -16,13 +16,6 @@ cursor in PostgreSQL. A retry after a timeout or a partial failure resumes the
 remaining steps instead of creating a second funded account and a second
 disbursed loan.
 
-> **Spring Boot & "LTS":** Spring Boot does not designate any release as LTS;
-> every minor gets the same 12-month community support window, and "Spring LTS"
-> only exists as paid commercial extended support (Tanzu / OpenLogic). So the
-> honest reading of "latest LTS" is the **latest stable release**, which is
-> **Spring Boot 4.1.0** (June 2026, Spring Framework 7, Java 17+ baseline). This
-> project uses it on **Java 21**.
-
 ## Requirements
 
 - Docker + Docker Compose
