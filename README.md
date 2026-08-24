@@ -63,9 +63,7 @@ Default Fineract credentials: `mifos` / `password`, tenant header `default`
 The compose stack creates **two** databases beyond Fineract's own: the tenant
 registry, and `fineract_integration` — this service's database, owned by its own
 least-privilege role. Both come from the init scripts in
-`config/postgres/initdb`, which **only run on a fresh volume**. If you have a
-volume from before this service gained a database, run `docker compose down -v`
-first.
+`config/postgres/initdb`, which **only run on a fresh volume**.
 
 ## 2. Run the service
 
